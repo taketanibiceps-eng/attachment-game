@@ -366,11 +366,10 @@ export function createSwapJob(env) {
       if (S.pins[p] === 'in' || id === 'insert:' + p) { const out = (1 - S.pinPos[p]) * 0.6; g.rotation.set(0, 0, 0); g.position.set(c.x, c.y, install ? out : -out); }
       else if (S.kept[p] === 'stand') { g.rotation.set(-Math.PI / 2, 0, 0); g.position.set(KEEP[p].x, 0.27, KEEP[p].z); }
       else { g.rotation.set(0, Math.PI / 2, 0); g.position.set(0.75, 0.045, 0.95); }
-      const forkNew = install && hosed;
       // 抜け止めは、ロックボルトとナット。バケット：ボルトが通っていれば見せ、ナットは1個か2個（ダブル）。Zフォーク・ブレーカー：ピンが入ったらボルト、締めたらナット2個
       locks[p].visible = false;
-      nuts[p].group.visible = forkNew ? S.pins[p] === 'in' : S.locks[p];
-      const nutCount = forkNew ? S.nuts[p] : S.clips[p] ? 2 : 1;
+      nuts[p].group.visible = S.locks[p];
+      const nutCount = S.clips[p] ? 2 : 1;
       nuts[p].list.forEach((n, i) => { n.visible = i < nutCount; });
     }
     for (const b of bushes) b.visible = install && version === 'fork' && S.bushed;
@@ -417,7 +416,6 @@ export function createSwapJob(env) {
     return [VALVE[i].x + side * 0.34, VALVE[i].y + side * 0.03, 0.2];
   }
   const labelOf = (target) => {
-    if (target.startsWith('lock:') && S.attached !== 'old' && hosed) return T.TARGET['nut:' + target.slice(5)];
     if (S.step && S.step.id === 'bar' && target === 'pin:arm') return T.TARGET.bar;
     if (target.startsWith('lock:') && S.step && kindOf(S.step) === 'hole') return T.TARGET['hole:' + target.slice(5)];
     // 抜け止め：外すときは「リング → 抜け止めピン」、付けるときは「抜け止めピン → リング」
@@ -443,7 +441,7 @@ export function createSwapJob(env) {
     }
     for (const p of ['arm', 'link']) {
       if (S.pins[p] !== 'in') { if (!(p === 'arm' && S.barIn)) out.push(['pin:' + p, false]); }
-      else if ((!S.locks[p] || !S.clips[p]) && version === 'bucket') out.push(['lock:' + p, false]);
+      else if (!S.locks[p] || !S.clips[p]) out.push(['lock:' + p, false]);
     }
     if (k === 'seat' || (version === 'bucket' && S.rings === 'hung' && S.pins.arm === 'in')) out.push(['ring', false]);
     return out;
