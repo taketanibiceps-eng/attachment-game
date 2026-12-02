@@ -21,6 +21,7 @@ const NEEDS = {
   clean: ['cleaner'],
   nut: ['monkey'],
   hose: ['spanner'],
+  wipe: ['waste'],
 };
 
 // ctx：has(id)＝その道具を持っているか、jobDone()＝交換の手順が最後まで済んだか

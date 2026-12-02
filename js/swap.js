@@ -11,9 +11,9 @@ export const DRIVE_HITS = 4;     // ピンを抜く・入れるのに叩く回�
 const EXTRA_SIGNAL = 0.02;       // 余計な合図1回につき、出来から引く割合
 const EXTRA_MAX = 0.3;
 
-export const SWAP_MISTAKES = ['twoSignal', 'pressure', 'gripRod', 'pinDirty', 'pinOrder', 'noRing', 'forcePin', 'wrongPin', 'pinSide', 'upsideDown', 'singleNut', 'nutDeep', 'twist', 'noLeakCheck', 'hoseCross', 'modeWrong', 'chiselGrease', 'blankFire'];
+export const SWAP_MISTAKES = ['twoSignal', 'pressure', 'gripRod', 'pinDirty', 'pinOrder', 'noRing', 'forcePin', 'wrongPin', 'pinSide', 'upsideDown', 'singleNut', 'nutDeep', 'twist', 'noLeakCheck', 'hoseCross', 'modeWrong', 'chiselGrease', 'blankFire', 'pressDown', 'floating', 'noLeverLock', 'aimEdge', 'pinDrop', 'pinchHand'];
 // 不安全行動（けがにつながる行い）
-export const SWAP_UNSAFE = ['pressure', 'gripRod', 'forcePin', 'singleNut'];
+export const SWAP_UNSAFE = ['pressure', 'gripRod', 'forcePin', 'singleNut', 'floating', 'noLeverLock', 'pinDrop', 'pinchHand'];
 export const SWAP_BAD = ['finger'];   // ピン穴に指を入れた：労災事故で終わり
 
 // その作業に使える道具（手に持つ物）
@@ -25,6 +25,7 @@ export const USES = {
   cleaner: ['cleaner'],
   spanner: ['spanner'],      // 油圧ホースの口（36・41）
   monkey: ['monkey'],        // ボルト・ナット（ダブルナット）
+  waste: ['waste'],          // ピンまわりの泥を拭く
 };
 
 const XS = [20, -25, 35, -15, 40, -30, 10, -45, 25];
@@ -64,13 +65,23 @@ function buildSteps(version, p) {
   const remove = [
     { id: 'stop', kind: 'do' },
     choice('role', [opt('one', true), opt('two', false, 'twoSignal')]),
+    // 外す前の段取り：バケットの置き方 → 操作のロック → ピンまわりの掃除 → ゴムを逃がす
+    choice('setDown', [opt('press', false, 'pressDown'), opt('light', true), opt('float', false, 'floating')]),
+    choice('lever', [opt('lock', true), opt('go', false, 'noLeverLock')]),
+    multi('wipe', ['pin:link', 'pin:arm'], 'waste'),
+    tapStep('ringOff', 'ring', null),
+    // リンク側：力を抜く → 抜け止め（リング → 抜け止めピン）→ 突き棒の持ち方・当て方 → 叩く → 最後は手で受ける → 置く → リンクを逃がす
     { id: 'free:link', kind: 'free', pin: 'link' },
-    tapStep('unlock:link', 'lock:link', 'driver', 1, { trap: { 'lock:arm': 'pinOrder', 'pin:arm': 'pinOrder' } }),
+    tapStep('unlock:link', 'lock:link', 'driver', 2, { trap: { 'lock:arm': 'pinOrder', 'pin:arm': 'pinOrder' } }),
     choice('grip', [opt('front', false, 'gripRod'), opt('back', true)]),
+    choice('aim', [opt('center', true), opt('edge', false, 'aimEdge')]),
     tapStep('drive:link', 'pin:link', 'hammer', DRIVE_HITS),
+    choice('catch', [opt('drop', false, 'pinDrop'), opt('hold', true)]),
     choice('keep', [opt('stand', true), opt('roll', false, 'pinDirty')]),
+    choice('relief', [opt('hands', false, 'pinchHand'), opt('clear', true)]),
+    // アーム側
     { id: 'free:arm', kind: 'free', pin: 'arm' },
-    tapStep('unlock:arm', 'lock:arm', 'driver'),
+    tapStep('unlock:arm', 'lock:arm', 'driver', 2),
     tapStep('drive:arm', 'pin:arm', 'hammer', DRIVE_HITS),
     { id: 'lift', kind: 'do' },
   ];
@@ -80,10 +91,10 @@ function buildSteps(version, p) {
       choice('pick', [opt('link', false, 'wrongPin'), opt('arm', true)]),
       choice('side', [opt('left', true), opt('right', false, 'pinSide')]),
       tapStep('insert:arm', 'pin:arm', 'hammer', DRIVE_HITS),
-      tapStep('lock:arm', 'lock:arm', null),
+      tapStep('lock:arm', 'lock:arm', null, 2),
       { id: 'align:link', kind: 'align', pin: 'link', axes: ['x'], probed: false },
       tapStep('insert:link', 'pin:link', 'hammer', DRIVE_HITS),
-      tapStep('lock:link', 'lock:link', null),
+      tapStep('lock:link', 'lock:link', null, 2),
       tapStep('seat', 'ring', null),
       multi('grease', NIPPLES, 'grease'),
       { id: 'test', kind: 'do' },
@@ -143,7 +154,11 @@ export function createSwap(seed, version = 'bucket') {
     attached: 'old',                         // 'old'（はじめのバケットが付いている）｜'none'｜'new'
     pins: { link: 'in', arm: 'in' },
     pinPos: { link: 1, arm: 1 },             // 1＝奥まで入っている、0＝抜けた
-    locks: { link: true, arm: true },        // 抜け止め（Zフォークは、ダブルナット）が付いているか
+    locks: { link: true, arm: true },        // 抜け止めピン（Zフォーク・ブレーカーは、ボルトとダブルナット）が付いているか
+    clips: { link: true, arm: true },        // 抜け止めピンのリングが掛かっているか
+    wiped: { link: false, arm: false },      // 外す前に、ピンまわりの泥を拭いたか
+    oldRing: 'seated',                       // 外すバケットのゴム（Oリング）：'seated'｜'off'（ボスの上へ逃がした）
+    relieved: false,                         // リンク側を抜いたあと、リンクを逃がしてもらったか
     kept: { link: null, arm: null },         // 抜いたピンの置き方
     rings: 'none',                           // 付けるバケットのゴム（Oリング）：'none'｜'hung'（ボスの上に掛けた）｜'seated'（落とし込んだ）
     nuts: { link: 0, arm: 0 },
@@ -172,6 +187,7 @@ export function createSwap(seed, version = 'bucket') {
       if (!o) return no();
       if (!o.ok) return mistake(o.mistake);
       if (st.id === 'keep') { S.kept.link = id; S.kept.arm = id; }
+      if (st.id === 'relief') S.relieved = true;
       if (st.id === 'face') S.flipped = false;      // 裏返っていたら、オペに返してもらう
       return next();
     },
@@ -251,6 +267,8 @@ export function createSwap(seed, version = 'bucket') {
       }
       st.progress += 1;
       const [what, pin] = st.id.split(':');
+      if (what === 'unlock' && st.progress === 1) S.clips[pin] = false;      // 先にリングを外す
+      if (what === 'lock' && st.progress === 1) S.locks[pin] = true;         // 抜け止めピンを差す（次にリング）
       if (what === 'drive') S.pinPos[pin] = 1 - st.progress / st.count;
       if (what === 'insert') S.pinPos[pin] = st.progress / st.count;
       if (st.progress < st.count) return { ok: true };
@@ -289,7 +307,9 @@ export function createSwap(seed, version = 'bucket') {
     if (what === 'unlock') S.locks[pin] = false;
     else if (what === 'drive') { S.pins[pin] = 'out'; S.pinPos[pin] = 0; }
     else if (what === 'insert') { S.pins[pin] = 'in'; S.pinPos[pin] = 1; if (pin === 'link') S.attached = 'new'; }
-    else if (what === 'lock') S.locks[pin] = true;
+    else if (what === 'lock') { S.locks[pin] = true; S.clips[pin] = true; }
+    else if (what === 'wipe') S.wiped[target.slice(4)] = true;
+    else if (what === 'ringOff') S.oldRing = 'off';
     else if (what === 'seat') S.rings = 'seated';
     else if (what === 'nuts') { const k = target.slice(5); S.nuts[k] = 2; S.locks[k] = true; }
     else if (what === 'clean' || what === 'thread') S.hoses[target.slice(6)][what] = true;
@@ -304,7 +324,7 @@ export function createSwap(seed, version = 'bucket') {
     if (!st) return;
     if (st.kind === 'free') S.load = p.load[st.pin];
     if (st.kind === 'align') S.off = st.pin === 'arm' ? { ...p.off.arm } : { x: p.off.link.x, y: 0 };
-    if (st.id === 'align:arm') { S.locks = { link: false, arm: false }; S.rings = 'none'; }
+    if (st.id === 'align:arm') { S.locks = { link: false, arm: false }; S.clips = { link: false, arm: false }; S.rings = 'none'; }
   }
   function next() { S.index += 1; enter(); return { ok: true, next: true }; }
   return S;
