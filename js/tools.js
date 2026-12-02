@@ -7,7 +7,7 @@ export const TOOLS = [
   { id: 'tsukibo', name: '突き棒' },
   { id: 'grease', name: 'グリスガン' },
   { id: 'cleaner', name: 'ブレーキクリーナー' },
-  { id: 'spanner', name: 'スパナ（36・41）' },
+  { id: 'spanner', name: 'スパナ' },
   { id: 'monkey', name: 'モンキーレンチ' },
   { id: 'bar', name: 'バール' },
   { id: 'kakeya', name: '掛矢' },
@@ -16,7 +16,8 @@ export const TOOLS = [
 
 export const JOB_TOOLS = {
   // バケット → バケット
-  bucket: { need: ['sethammer', 'tsukibo', 'grease'], ok: ['hammer', 'cleaner'], forbidden: [] },
+  // ロックボルトのダブルナットは、モンキーレンチとスパナの2丁で回す
+  bucket: { need: ['sethammer', 'tsukibo', 'grease', 'spanner', 'monkey'], ok: ['hammer', 'cleaner'], forbidden: [] },
   // バケット → Zフォーク（ナットと油圧ホースがある）
   // ナットはモンキーレンチで、ホースの口はスパナで締める（モンキーが無いと、ナットは回せない）
   fork: { need: ['sethammer', 'tsukibo', 'grease', 'cleaner', 'spanner', 'monkey'], ok: ['hammer'], forbidden: [] },

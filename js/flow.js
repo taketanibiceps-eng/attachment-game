@@ -22,6 +22,7 @@ const NEEDS = {
   nut: ['monkey'],
   hose: ['spanner'],
   wipe: ['waste'],
+  wrench2: ['spanner'],      // ダブルナット：モンキーレンチと、もう1丁
 };
 
 // ctx：has(id)＝その道具を持っているか、jobDone()＝交換の手順が最後まで済んだか

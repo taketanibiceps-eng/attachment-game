@@ -352,7 +352,7 @@ export function createSwapJob(env) {
     // アームとリンクのずれ
     let ax = 0; let ay = 0; let lx = 0;
     if (install) {
-      if (id === 'align:arm') { ax = S.off.x; ay = S.off.y; } else if (S.index < armIdx) { ax = S.plan.off.arm.x; ay = S.plan.off.arm.y; }
+      if (st && st.kind === 'align' && st.pin === 'arm') { ax = S.off.x; ay = S.off.y; } else if (S.index < armIdx) { ax = S.plan.off.arm.x; ay = S.plan.off.arm.y; }
       if (id === 'align:link') lx = S.off.x; else if (S.pins.link !== 'in' && id !== 'insert:link') lx = S.plan.off.link.x;
     }
     const k = Math.min(1, dt * 7);
@@ -367,14 +367,17 @@ export function createSwapJob(env) {
       else if (S.kept[p] === 'stand') { g.rotation.set(-Math.PI / 2, 0, 0); g.position.set(KEEP[p].x, 0.27, KEEP[p].z); }
       else { g.rotation.set(0, Math.PI / 2, 0); g.position.set(0.75, 0.045, 0.95); }
       const forkNew = install && hosed;
-      locks[p].visible = !forkNew && S.locks[p];
-      locks[p].userData.loop.visible = S.clips[p];
-      nuts[p].group.visible = forkNew && S.pins[p] === 'in';
-      nuts[p].list.forEach((n, i) => { n.visible = i < S.nuts[p]; });
+      // 抜け止めは、ロックボルトとナット。バケット：ボルトが通っていれば見せ、ナットは1個か2個（ダブル）。Zフォーク・ブレーカー：ピンが入ったらボルト、締めたらナット2個
+      locks[p].visible = false;
+      nuts[p].group.visible = forkNew ? S.pins[p] === 'in' : S.locks[p];
+      const nutCount = forkNew ? S.nuts[p] : S.clips[p] ? 2 : 1;
+      nuts[p].list.forEach((n, i) => { n.visible = i < nutCount; });
     }
     for (const b of bushes) b.visible = install && version === 'fork' && S.bushed;
-    rod.visible = id.startsWith('drive:');
-    if (rod.visible) { const p = id.slice(6); rod.position.set(HOLE[p].x, HOLE[p].y, 0.26 - (1 - S.pinPos[p]) * 0.6 + 0.4); }
+    // 突き棒：抜くときは、1発目を直接叩いたあとで当てる。付けるときは、アーム側の穴に通す仮の棒
+    rod.visible = S.barIn || (id.startsWith('drive:') && st.progress >= 1);
+    if (S.barIn) rod.position.set(A.x, A.y, 0.08);
+    else if (rod.visible) { const p = id.slice(6); rod.position.set(HOLE[p].x, HOLE[p].y, 0.26 - (1 - S.pinPos[p]) * 0.6 + 0.4); }
     // ゴム（Oリング）：外すバケットは、溝に入っている → ボスの上へ逃がす。付けるバケットは、置いてある → ボスの上に掛ける → 溝へ落とし込む
     const ringState = install ? S.rings : S.oldRing === 'seated' ? 'seated' : 'hung';
     for (const r of rings) {
@@ -415,6 +418,8 @@ export function createSwapJob(env) {
   }
   const labelOf = (target) => {
     if (target.startsWith('lock:') && S.attached !== 'old' && hosed) return T.TARGET['nut:' + target.slice(5)];
+    if (S.step && S.step.id === 'bar' && target === 'pin:arm') return T.TARGET.bar;
+    if (target.startsWith('lock:') && S.step && kindOf(S.step) === 'hole') return T.TARGET['hole:' + target.slice(5)];
     // 抜け止め：外すときは「リング → 抜け止めピン」、付けるときは「抜け止めピン → リング」
     if (target.startsWith('lock:')) { const p = target.slice(5); if (S.attached === 'old' ? S.clips[p] : S.locks[p]) return T.TARGET['clip:' + p]; }
     return T.TARGET[target] || T.TARGET[target.split(':')[0]];
@@ -437,7 +442,7 @@ export function createSwapJob(env) {
       return out;
     }
     for (const p of ['arm', 'link']) {
-      if (S.pins[p] !== 'in') out.push(['pin:' + p, false]);
+      if (S.pins[p] !== 'in') { if (!(p === 'arm' && S.barIn)) out.push(['pin:' + p, false]); }
       else if ((!S.locks[p] || !S.clips[p]) && version === 'bucket') out.push(['lock:' + p, false]);
     }
     if (k === 'seat' || (version === 'bucket' && S.rings === 'hung' && S.pins.arm === 'in')) out.push(['ring', false]);
@@ -451,7 +456,9 @@ export function createSwapJob(env) {
     const st = S.step;
     if (!st) return;
     const hand = env.hand();
-    if (kindOf(st) === 'drive' && target === st.target && env.lack('rod')) return;
+    if ((kindOf(st) === 'drive' || kindOf(st) === 'bar') && target === st.target && env.lack('rod')) return;
+    // ダブルナットは、モンキーレンチとスパナの2丁で回す
+    if (['unlock', 'lock', 'nuts'].includes(kindOf(st)) && st.tool === 'monkey' && env.hasTool('monkey') && env.lack('wrench2')) return;
     const r = S.tap(target, hand);
     if (r.mistake) { await env.wrong(r.mistake); return; }
     if (r.need) {
@@ -500,7 +507,7 @@ export function createSwapJob(env) {
       const w = job.walkKey();
       return w ? { walk: w } : { step: 'stop' };
     },
-    key: () => phase + '|' + S.index + '|' + nearStand() + '|' + (phase === 'working' && hoeDist() < SIGNAL_RANGE) + '|' + size + '|' + lock + '|' + leakSeen + '|' + S.rings + '|' + S.leaking + '|' + peer + '|' + S.clips.link + S.clips.arm + S.locks.link + S.locks.arm + S.oldRing + S.bushed + S.coated.link + S.coated.arm,
+    key: () => phase + '|' + S.index + '|' + nearStand() + '|' + (phase === 'working' && hoeDist() < SIGNAL_RANGE) + '|' + size + '|' + lock + '|' + leakSeen + '|' + S.rings + '|' + S.leaking + '|' + peer + '|' + S.clips.link + S.clips.arm + S.locks.link + S.locks.arm + S.oldRing + S.barIn + S.holes.link + S.holes.arm + S.bushed + S.coated.link + S.coated.arm,
 
     walkButtons() {
       if (lock) return [];
