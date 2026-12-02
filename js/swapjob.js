@@ -276,6 +276,8 @@ export function createSwapJob(env) {
     dio.add(g);
     pins[p] = g;
   }
+  // Zフォークのブッシュ（穴の両側に押し込む。押し込んだあとだけ見せる）
+  const bushes = [A, L].map((c) => { const b = tube(0.045, 0.062, 0.022, lambert(0xd9b13a, { side: THREE.DoubleSide })); b.position.set(c.x, c.y, 0.262); b.visible = false; dio.add(b); return b; });
   // 突き棒（ピンを叩いて抜く間、ピンの手前の端に当てる）
   const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.8, 10), M.steel); rod.rotation.x = Math.PI / 2; rod.castShadow = true; rod.visible = false; dio.add(rod);
   // 抜け止め（バケット：抜け止めピンとリング／Zフォーク：ボルトとナット2個）
@@ -370,6 +372,7 @@ export function createSwapJob(env) {
       nuts[p].group.visible = forkNew && S.pins[p] === 'in';
       nuts[p].list.forEach((n, i) => { n.visible = i < S.nuts[p]; });
     }
+    for (const b of bushes) b.visible = install && version === 'fork' && S.bushed;
     rod.visible = id.startsWith('drive:');
     if (rod.visible) { const p = id.slice(6); rod.position.set(HOLE[p].x, HOLE[p].y, 0.26 - (1 - S.pinPos[p]) * 0.6 + 0.4); }
     // ゴム（Oリング）：外すバケットは、溝に入っている → ボスの上へ逃がす。付けるバケットは、置いてある → ボスの上に掛ける → 溝へ落とし込む
@@ -396,12 +399,15 @@ export function createSwapJob(env) {
 
   // 札を付ける所（手元の画面の中の位置）
   function anchor(target) {
+    // ピンにグリスを塗る段：札は、立ててあるピンの所に出す
+    if (S.step && S.step.id === 'coat') return target === 'pin:link' ? [KEEP.link.x - 0.2, 0.72, KEEP.link.z] : [KEEP.arm.x + 0.12, 0.52, KEEP.arm.z];
     if (target === 'pin:arm') return [A.x - 0.2, A.y - 0.15, 0.3];
     if (target === 'lock:arm') return [A.x - 0.2, A.y + 0.21, 0.3];
     if (target === 'pin:link') return [L.x + 0.3, L.y - 0.16, 0.3];
     if (target === 'lock:link') return [L.x + 0.3, L.y + 0.2, 0.3];
     if (target === 'ring') return [A.x + 0.22, A.y + 0.42, 0.2];
     if (target === 'chisel') return [0.98, 0.6, 0.2];
+    if (target === 'bush') return [A.x - 0.26, A.y + 0.06, 0.3];
     if (target.startsWith('nip:')) return [NIP_MARK[target].x, NIP_MARK[target].y, 0.1];
     const i = Number(target.slice(-1)); const side = i === 1 ? 1 : -1;
     if (target.startsWith('joint:')) return [JOINT[i].x + side * 0.36, JOINT[i].y + side * 0.03, 0.2];
@@ -424,6 +430,7 @@ export function createSwapJob(env) {
     if (st.kind === 'multi') { for (const t of st.targets) out.push([t, st.doneSet.has(t)]); return out; }
     if (st.kind !== 'tap') return out;
     if (st.target === 'chisel') return [['chisel', false]];
+    if (st.target === 'bush') return [['bush', false]];
     if (st.target === 'ring') return [['ring', false]];      // ゴムパッキン：逃がす・掛ける・落とし込む
     if (S.attached === 'old') {
       for (const p of ['link', 'arm']) { if (S.locks[p]) out.push(['lock:' + p, false]); if (S.pins[p] === 'in') out.push(['pin:' + p, false]); }
@@ -493,7 +500,7 @@ export function createSwapJob(env) {
       const w = job.walkKey();
       return w ? { walk: w } : { step: 'stop' };
     },
-    key: () => phase + '|' + S.index + '|' + nearStand() + '|' + (phase === 'working' && hoeDist() < SIGNAL_RANGE) + '|' + size + '|' + lock + '|' + leakSeen + '|' + S.rings + '|' + S.leaking + '|' + peer + '|' + S.clips.link + S.clips.arm + S.locks.link + S.locks.arm + S.oldRing,
+    key: () => phase + '|' + S.index + '|' + nearStand() + '|' + (phase === 'working' && hoeDist() < SIGNAL_RANGE) + '|' + size + '|' + lock + '|' + leakSeen + '|' + S.rings + '|' + S.leaking + '|' + peer + '|' + S.clips.link + S.clips.arm + S.locks.link + S.locks.arm + S.oldRing + S.bushed + S.coated.link + S.coated.arm,
 
     walkButtons() {
       if (lock) return [];

@@ -11,7 +11,7 @@ export const DRIVE_HITS = 4;     // ピンを抜く・入れるのに叩く回�
 const EXTRA_SIGNAL = 0.02;       // 余計な合図1回につき、出来から引く割合
 const EXTRA_MAX = 0.3;
 
-export const SWAP_MISTAKES = ['twoSignal', 'pressure', 'gripRod', 'pinDirty', 'pinOrder', 'forcePin', 'wrongPin', 'pinSide', 'upsideDown', 'singleNut', 'nutDeep', 'twist', 'noLeakCheck', 'hoseCross', 'modeWrong', 'chiselGrease', 'blankFire', 'pressDown', 'floating', 'noLeverLock', 'aimEdge', 'pinDrop', 'pinchHand'];
+export const SWAP_MISTAKES = ['twoSignal', 'pressure', 'gripRod', 'pinDirty', 'pinOrder', 'forcePin', 'wrongPin', 'pinSide', 'upsideDown', 'singleNut', 'nutDeep', 'twist', 'noLeakCheck', 'hoseCross', 'modeWrong', 'chiselGrease', 'blankFire', 'pressDown', 'floating', 'noLeverLock', 'aimEdge', 'pinDrop', 'pinchHand', 'ringNoCheck'];
 // 不安全行動（けがにつながる行い）
 export const SWAP_UNSAFE = ['pressure', 'gripRod', 'forcePin', 'singleNut', 'floating', 'noLeverLock', 'pinDrop', 'pinchHand'];
 export const SWAP_BAD = ['finger'];   // ピン穴に指を入れた：労災事故で終わり
@@ -87,7 +87,9 @@ function buildSteps(version, p) {
   ];
   if (version === 'bucket') {
     return [...remove,
+      choice('ringCheck', [opt('skip', false, 'ringNoCheck'), opt('look', true)]),   // ゴムパッキンに、傷・切れが無いかを見る
       tapStep('ringOn', 'ring', null),                  // ゴムパッキンを、先にボスの上に掛けておく
+      multi('coat', ['pin:arm', 'pin:link'], 'grease'),  // ピンにグリスを塗ってから入れる
       { id: 'align:arm', kind: 'align', pin: 'arm', axes: ['x', 'y'], probed: false },
       choice('pick', [opt('link', false, 'wrongPin'), opt('arm', true)]),
       choice('side', [opt('left', true), opt('right', false, 'pinSide')]),
@@ -103,6 +105,7 @@ function buildSteps(version, p) {
   }
   // ピン2本と、ボルト・ダブルナットの抜け止め（Zフォーク・ブレーカー）
   const pinsAndNuts = [
+    multi('coat', ['pin:arm', 'pin:link'], 'grease'),    // ピンにグリスを塗ってから入れる
     { id: 'align:arm', kind: 'align', pin: 'arm', axes: ['x', 'y'], probed: false },
     choice('pick', [opt('link', false, 'wrongPin'), opt('arm', true)]),
     tapStep('insert:arm', 'pin:arm', 'hammer', DRIVE_HITS),
@@ -125,6 +128,7 @@ function buildSteps(version, p) {
   if (version === 'fork') {
     return [...remove,
       choice('face', [opt('asIs', !p.flipped, 'upsideDown'), opt('ask', true)]),
+      tapStep('bush', 'bush', null),                    // ブッシュを、両側から押し込んでおく
       ...pinsAndNuts, ...hoses(),
       multi('grease', NIPPLES, 'grease'),
       ...tail,
@@ -166,6 +170,8 @@ export function createSwap(seed, version = 'bucket') {
     hoses: { 1: { clean: false, thread: false, tight: false }, 2: { clean: false, thread: false, tight: false } },
     valves: { 1: false, 2: false },
     greased: new Set(),
+    coated: { link: false, arm: false },     // 入れる前に、ピンにグリスを塗ったか
+    bushed: false,                           // Zフォーク：ブッシュを押し込んだか
     chiselGreased: false,                    // ブレーカー：チゼルにグリスを入れたか
     load: 0,
     off: { x: 0, y: 0 },
@@ -308,6 +314,8 @@ export function createSwap(seed, version = 'bucket') {
     else if (what === 'wipe') S.wiped[target.slice(4)] = true;
     else if (what === 'ringOff') S.oldRing = 'off';
     else if (what === 'ringOn') S.rings = 'hung';
+    else if (what === 'coat') S.coated[target.slice(4)] = true;
+    else if (what === 'bush') S.bushed = true;
     else if (what === 'seat') S.rings = 'seated';
     else if (what === 'nuts') { const k = target.slice(5); S.nuts[k] = 2; S.locks[k] = true; }
     else if (what === 'clean' || what === 'thread') S.hoses[target.slice(6)][what] = true;
