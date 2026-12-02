@@ -1,0 +1,311 @@
+// アタッチメント交換の手順の決まり。画面は持たない。
+// 版：'bucket'（バケットを外して、別のバケットを付ける）／'fork'（バケットを外して、Zフォークを付ける）／'breaker'（バケットを外して、油圧ブレーカーを付ける）
+// ブレーカー版の、ブレーカーだけの所（高圧側と戻り側・配管の切り替え・チゼルのグリス・空打ち）は、勉強会には無く、一般的な取り扱いに合わせた。
+// 手順は、2026-04-18 のアタッチメント交換勉強会の内容に合わせてある。
+
+export const VERSIONS = ['bucket', 'fork', 'breaker'];
+export const TOL = 3;            // 穴が合っているとみなす、ずれ（mm）
+export const BIG = 30;           // 合図「大きく」1回で動く量（mm）
+export const SMALL = 5;          // 合図「ちょい」1回で動く量（mm）
+export const DRIVE_HITS = 4;     // ピンを抜く・入れるのに叩く回数
+const EXTRA_SIGNAL = 0.02;       // 余計な合図1回につき、出来から引く割合
+const EXTRA_MAX = 0.3;
+
+export const SWAP_MISTAKES = ['twoSignal', 'pressure', 'gripRod', 'pinDirty', 'pinOrder', 'noRing', 'forcePin', 'wrongPin', 'pinSide', 'upsideDown', 'singleNut', 'nutDeep', 'twist', 'noLeakCheck', 'hoseCross', 'modeWrong', 'chiselGrease', 'blankFire'];
+// 不安全行動（けがにつながる行い）
+export const SWAP_UNSAFE = ['pressure', 'gripRod', 'forcePin', 'singleNut'];
+export const SWAP_BAD = ['finger'];   // ピン穴に指を入れた：労災事故で終わり
+
+// その作業に使える道具（手に持つ物）
+export const USES = {
+  hammer: ['sethammer', 'hammer'],
+  driver: ['driver'],
+  shino: ['shino', 'driver'],
+  grease: ['grease'],
+  cleaner: ['cleaner'],
+  spanner: ['spanner'],      // 油圧ホースの口（36・41）
+  monkey: ['monkey'],        // ボルト・ナット（ダブルナット）
+};
+
+const XS = [20, -25, 35, -15, 40, -30, 10, -45, 25];
+const YS = [-15, 30, -35, 20, -10, 40, -25, 15, -40];
+const LS = [25, -20, -35, 15, 30, -10, 40, -25, 20];
+
+// 種（seed）ごとの出題
+//   load：ピンにかかっている力（＋＝押さえ込んでいる → 上げてもらう、－＝吊られている → 下げてもらう）
+//   off：付けるときの穴のずれ（mm。x＋＝アームが前に出すぎ、y＋＝アームが高い）
+//   flipped：Zフォークが裏返って置いてある／nutMissing：ナットが1個しか付いて来ていない／leak：動かしたあとに漏れる口（0＝漏れない）
+export function plan(seed) {
+  const n = Math.max(1, Math.floor(seed) || 1);
+  const i = (n - 1) % 9;
+  return {
+    load: { link: [1, -1, 2, -2][(n - 1) % 4], arm: n % 2 ? -1 : 1 },
+    off: { arm: { x: XS[i], y: YS[i] }, link: { x: LS[i] } },
+    flipped: n % 3 === 0,
+    nutMissing: n % 2 === 0,
+    leak: n % 3,
+  };
+}
+
+// そのずれ（mm）を 0 にするのに要る、合図の最少の回数
+export function minSignals(v) {
+  const a = Math.abs(v);
+  const lo = Math.floor(a / BIG); const hi = Math.ceil(a / BIG);
+  return Math.min(lo + (a - lo * BIG) / SMALL, hi + (hi * BIG - a) / SMALL);
+}
+
+const opt = (id, ok, mistake) => (ok ? { id, ok: true } : { id, ok: false, mistake });
+const choice = (id, options) => ({ id, kind: 'choice', options });
+const tapStep = (id, target, tool, count = 1, extra = {}) => ({ id, kind: 'tap', target, tool, count, progress: 0, ...extra });
+const multi = (id, targets, tool, extra = {}) => ({ id, kind: 'multi', targets, tool, doneSet: new Set(), ...extra });
+const NIPPLES = ['nip:1', 'nip:2', 'nip:3', 'nip:4'];
+
+function buildSteps(version, p) {
+  const remove = [
+    { id: 'stop', kind: 'do' },
+    choice('role', [opt('one', true), opt('two', false, 'twoSignal')]),
+    { id: 'free:link', kind: 'free', pin: 'link' },
+    tapStep('unlock:link', 'lock:link', 'driver', 1, { trap: { 'lock:arm': 'pinOrder', 'pin:arm': 'pinOrder' } }),
+    choice('grip', [opt('front', false, 'gripRod'), opt('back', true)]),
+    tapStep('drive:link', 'pin:link', 'hammer', DRIVE_HITS),
+    choice('keep', [opt('stand', true), opt('roll', false, 'pinDirty')]),
+    { id: 'free:arm', kind: 'free', pin: 'arm' },
+    tapStep('unlock:arm', 'lock:arm', 'driver'),
+    tapStep('drive:arm', 'pin:arm', 'hammer', DRIVE_HITS),
+    { id: 'lift', kind: 'do' },
+  ];
+  if (version === 'bucket') {
+    return [...remove,
+      { id: 'align:arm', kind: 'align', pin: 'arm', axes: ['x', 'y'], needRing: true, probed: false },
+      choice('pick', [opt('link', false, 'wrongPin'), opt('arm', true)]),
+      choice('side', [opt('left', true), opt('right', false, 'pinSide')]),
+      tapStep('insert:arm', 'pin:arm', 'hammer', DRIVE_HITS),
+      tapStep('lock:arm', 'lock:arm', null),
+      { id: 'align:link', kind: 'align', pin: 'link', axes: ['x'], probed: false },
+      tapStep('insert:link', 'pin:link', 'hammer', DRIVE_HITS),
+      tapStep('lock:link', 'lock:link', null),
+      tapStep('seat', 'ring', null),
+      multi('grease', NIPPLES, 'grease'),
+      { id: 'test', kind: 'do' },
+    ];
+  }
+  // ピン2本と、ボルト・ダブルナットの抜け止め（Zフォーク・ブレーカー）
+  const pinsAndNuts = [
+    { id: 'align:arm', kind: 'align', pin: 'arm', axes: ['x', 'y'], probed: false },
+    choice('pick', [opt('link', false, 'wrongPin'), opt('arm', true)]),
+    tapStep('insert:arm', 'pin:arm', 'hammer', DRIVE_HITS),
+    { id: 'align:link', kind: 'align', pin: 'link', axes: ['x'], probed: false },
+    tapStep('insert:link', 'pin:link', 'hammer', DRIVE_HITS),
+    choice('nutCount', p.nutMissing ? [opt('tight1', false, 'singleNut'), opt('tell', true)] : [opt('single', false, 'singleNut'), opt('double', true)]),
+    choice('nutPos', [opt('flush', true), opt('deep', false, 'nutDeep')]),
+    multi('nuts', ['lock:arm', 'lock:link'], 'monkey'),
+  ];
+  // 油圧ホース2本。between：口を掃除したあと、つなぐ前に入れる段
+  const hoses = (between = []) => [
+    multi('clean', ['joint:1', 'joint:2'], 'cleaner'),
+    ...between,
+    multi('thread', ['joint:1', 'joint:2'], null),
+    choice('hold', [opt('free', false, 'twist'), opt('hold', true)]),
+    multi('tighten', ['joint:1', 'joint:2'], 'spanner'),
+    multi('valves', ['valve:1', 'valve:2'], null),
+  ];
+  const tail = [{ id: 'test', kind: 'do' }, { id: 'leak', kind: 'leak', checked: false }];
+  if (version === 'fork') {
+    return [...remove,
+      choice('face', [opt('asIs', !p.flipped, 'upsideDown'), opt('ask', true)]),
+      ...pinsAndNuts, ...hoses(),
+      multi('grease', NIPPLES, 'grease'),
+      ...tail,
+    ];
+  }
+  // ブレーカー：高圧側と戻り側を確かめてつなぐ／配管をブレーカー用に切り替えてもらう／チゼルのグリスは押し付けた状態で／空打ちしない
+  return [...remove,
+    ...pinsAndNuts,
+    ...hoses([choice('hosePort', [opt('any', false, 'hoseCross'), opt('mark', true)])]),
+    choice('mode', [opt('ask', true), opt('skip', false, 'modeWrong')]),
+    multi('grease', NIPPLES, 'grease'),
+    choice('chisel', [opt('hang', false, 'chiselGrease'), opt('press', true)]),
+    tapStep('greaseChisel', 'chisel', 'grease'),
+    choice('strike', [opt('press', true), opt('air', false, 'blankFire')]),
+    ...tail,
+  ];
+}
+
+export function createSwap(seed, version = 'bucket') {
+  if (!VERSIONS.includes(version)) throw new Error('版の一覧に無い: ' + version);
+  const p = plan(seed);
+  const steps = buildSteps(version, p);
+  const S = {
+    version, seed, plan: p, steps,
+    index: 0,
+    get step() { return steps[S.index] || null; },
+    get done() { return S.index >= steps.length; },
+    attached: 'old',                         // 'old'（はじめのバケットが付いている）｜'none'｜'new'
+    pins: { link: 'in', arm: 'in' },
+    pinPos: { link: 1, arm: 1 },             // 1＝奥まで入っている、0＝抜けた
+    locks: { link: true, arm: true },        // 抜け止め（Zフォークは、ダブルナット）が付いているか
+    kept: { link: null, arm: null },         // 抜いたピンの置き方
+    rings: 'none',                           // 付けるバケットのゴム（Oリング）：'none'｜'hung'（ボスの上に掛けた）｜'seated'（落とし込んだ）
+    nuts: { link: 0, arm: 0 },
+    hoses: { 1: { clean: false, thread: false, tight: false }, 2: { clean: false, thread: false, tight: false } },
+    valves: { 1: false, 2: false },
+    greased: new Set(),
+    chiselGreased: false,                    // ブレーカー：チゼルにグリスを入れたか
+    load: 0,
+    off: { x: 0, y: 0 },
+    flipped: version === 'fork' && p.flipped,
+    leaking: 0,
+    signals: 0,
+    mistakeLog: [],
+
+    do(id) {
+      const st = S.step;
+      if (!st || st.kind !== 'do' || st.id !== id) return no();
+      if (id === 'lift') S.attached = 'none';
+      if (id === 'test' && version !== 'bucket') S.leaking = p.leak;
+      return next();
+    },
+    choose(id) {
+      const st = S.step;
+      if (!st || st.kind !== 'choice') return no();
+      const o = st.options.find((x) => x.id === id);
+      if (!o) return no();
+      if (!o.ok) return mistake(o.mistake);
+      if (st.id === 'keep') { S.kept.link = id; S.kept.arm = id; }
+      if (st.id === 'face') S.flipped = false;      // 裏返っていたら、オペに返してもらう
+      return next();
+    },
+    // 合図。dir：'up'｜'down'｜'fwd'（アームを前へ）｜'back'（手前へ）、size：'big'｜'small'
+    signal(dir, size = 'small') {
+      const st = S.step;
+      if (!st) return no();
+      if (st.kind === 'free') {
+        if (dir !== 'up' && dir !== 'down') return no();
+        S.load += dir === 'up' ? -1 : 1;
+        S.signals += 1;
+        return { ok: true };
+      }
+      if (st.kind !== 'align') return no();
+      const axis = dir === 'up' || dir === 'down' ? 'y' : dir === 'fwd' || dir === 'back' ? 'x' : null;
+      if (!axis || !st.axes.includes(axis)) return no();
+      const amount = (size === 'big' ? BIG : SMALL) * (dir === 'up' || dir === 'fwd' ? 1 : -1);
+      S.off[axis] += amount;
+      S.signals += 1;
+      st.probed = false;                              // 動かしたら、確かめ直す
+      return { ok: true };
+    },
+    // ピンを軽く叩いて、力がかかっていないか確かめる
+    feel() {
+      const st = S.step;
+      if (!st || st.kind !== 'free') return no();
+      return { ok: true, free: S.load === 0, state: S.load > 0 ? 'pressed' : S.load < 0 ? 'hung' : 'free' };
+    },
+    // 穴の合いを確かめる。how：'finger'（指を入れる）｜'shino'（シノ・ドライバーを差す）
+    probe(how) {
+      const st = S.step;
+      if (!st || st.kind !== 'align') return no();
+      if (how === 'finger') return { ok: false, bad: 'finger' };
+      const aligned = Math.abs(S.off.x) <= TOL && Math.abs(S.off.y) <= TOL;
+      st.probed = aligned;
+      return { ok: true, aligned, hint: { x: Math.sign(S.off.x), y: Math.sign(S.off.y) } };
+    },
+    // 次へ進める（フリーにする段：「これで抜く」、穴を合わせる段：「ピンを入れる」）
+    proceed() {
+      const st = S.step;
+      if (!st) return no();
+      if (st.kind === 'free') return S.load !== 0 ? mistake('pressure') : next();
+      if (st.kind !== 'align') return no();
+      if (st.needRing && S.rings !== 'hung') return mistake('noRing');
+      if (Math.abs(S.off.x) > TOL || Math.abs(S.off.y) > TOL) return mistake('forcePin');
+      if (!st.probed) return { ok: false, note: 'probeFirst' };
+      return next();
+    },
+    // 物を押す。hand：手に持っている道具（null＝素手）
+    tap(target, hand = null) {
+      const st = S.step;
+      if (!st) return no();
+      if (st.kind === 'align') {
+        if (target !== 'ring' || !st.needRing) return { ok: false, note: 'notNow' };
+        if (S.rings === 'hung') return { ok: false, note: 'alreadyDone' };
+        S.rings = 'hung';
+        return { ok: true };
+      }
+      if (st.kind === 'leak') {
+        if (!target.startsWith('joint:')) return { ok: false, note: 'notNow' };
+        if (!st.checked) return { ok: false, note: 'checkFirst' };
+        if (S.leaking !== Number(target.slice(6))) return { ok: false, note: 'notNow' };
+        if (!USES.spanner.includes(hand)) return { ok: false, need: 'spanner' };
+        S.leaking = 0;
+        return { ok: true, fixed: true };
+      }
+      if (st.kind !== 'tap' && st.kind !== 'multi') return { ok: false, note: 'notNow' };
+      const targets = st.kind === 'tap' ? [st.target] : st.targets;
+      if (!targets.includes(target)) return st.trap && st.trap[target] ? mistake(st.trap[target]) : { ok: false, note: 'notNow' };
+      if (st.wrong && st.wrong[hand]) return mistake(st.wrong[hand]);
+      if (st.tool && !USES[st.tool].includes(hand)) return { ok: false, need: st.tool };
+      if (st.kind === 'multi') {
+        if (st.doneSet.has(target)) return { ok: false, note: 'alreadyDone' };
+        st.doneSet.add(target);
+        effect(st, target);
+        return st.doneSet.size >= st.targets.length ? next() : { ok: true };
+      }
+      st.progress += 1;
+      const [what, pin] = st.id.split(':');
+      if (what === 'drive') S.pinPos[pin] = 1 - st.progress / st.count;
+      if (what === 'insert') S.pinPos[pin] = st.progress / st.count;
+      if (st.progress < st.count) return { ok: true };
+      effect(st, target);
+      return next();
+    },
+    // 動かしてもらったあと、ホースの口の油の漏れを確かめる
+    check() {
+      const st = S.step;
+      if (!st || st.kind !== 'leak') return no();
+      st.checked = true;
+      return { ok: true, leak: S.leaking };
+    },
+    finish() {
+      const st = S.step;
+      if (!st || st.kind !== 'leak') return no();
+      if (!st.checked) return mistake('noLeakCheck');
+      if (S.leaking) return { ok: false, note: 'leakLeft' };
+      return next();
+    },
+    // 出来：合図の回数（余計な合図が多いほど、点が下がる）
+    result() {
+      let min = 0;
+      for (const st of steps) {
+        if (st.kind === 'free') min += Math.abs(p.load[st.pin]);
+        if (st.kind === 'align') min += st.pin === 'arm' ? minSignals(p.off.arm.x) + minSignals(p.off.arm.y) : minSignals(p.off.link.x);
+      }
+      const extra = Math.max(0, S.signals - min);
+      return { signals: S.signals, minSignals: min, leftover: Math.min(EXTRA_MAX, extra * EXTRA_SIGNAL) };
+    },
+  };
+  const no = () => ({ ok: false });
+  const mistake = (name) => { S.mistakeLog.push(name); return { ok: false, mistake: name }; };
+  function effect(st, target) {
+    const [what, pin] = st.id.split(':');
+    if (what === 'unlock') S.locks[pin] = false;
+    else if (what === 'drive') { S.pins[pin] = 'out'; S.pinPos[pin] = 0; }
+    else if (what === 'insert') { S.pins[pin] = 'in'; S.pinPos[pin] = 1; if (pin === 'link') S.attached = 'new'; }
+    else if (what === 'lock') S.locks[pin] = true;
+    else if (what === 'seat') S.rings = 'seated';
+    else if (what === 'nuts') { const k = target.slice(5); S.nuts[k] = 2; S.locks[k] = true; }
+    else if (what === 'clean' || what === 'thread') S.hoses[target.slice(6)][what] = true;
+    else if (what === 'tighten') S.hoses[target.slice(6)].tight = true;
+    else if (what === 'valves') S.valves[target.slice(6)] = true;
+    else if (what === 'grease') S.greased.add(target);
+    else if (what === 'greaseChisel') S.chiselGreased = true;
+  }
+  // その段に入るときの用意
+  function enter() {
+    const st = S.step;
+    if (!st) return;
+    if (st.kind === 'free') S.load = p.load[st.pin];
+    if (st.kind === 'align') S.off = st.pin === 'arm' ? { ...p.off.arm } : { x: p.off.link.x, y: 0 };
+    if (st.id === 'align:arm') { S.locks = { link: false, arm: false }; S.rings = 'none'; }
+  }
+  function next() { S.index += 1; enter(); return { ok: true, next: true }; }
+  return S;
+}
