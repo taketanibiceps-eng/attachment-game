@@ -11,7 +11,7 @@ export const DRIVE_HITS = 4;     // ピンを抜く・入れるのに叩く回�
 const EXTRA_SIGNAL = 0.02;       // 余計な合図1回につき、出来から引く割合
 const EXTRA_MAX = 0.3;
 
-export const SWAP_MISTAKES = ['twoSignal', 'pressure', 'gripRod', 'pinDirty', 'pinOrder', 'noRing', 'forcePin', 'wrongPin', 'pinSide', 'upsideDown', 'singleNut', 'nutDeep', 'twist', 'noLeakCheck', 'hoseCross', 'modeWrong', 'chiselGrease', 'blankFire', 'pressDown', 'floating', 'noLeverLock', 'aimEdge', 'pinDrop', 'pinchHand'];
+export const SWAP_MISTAKES = ['twoSignal', 'pressure', 'gripRod', 'pinDirty', 'pinOrder', 'forcePin', 'wrongPin', 'pinSide', 'upsideDown', 'singleNut', 'nutDeep', 'twist', 'noLeakCheck', 'hoseCross', 'modeWrong', 'chiselGrease', 'blankFire', 'pressDown', 'floating', 'noLeverLock', 'aimEdge', 'pinDrop', 'pinchHand'];
 // 不安全行動（けがにつながる行い）
 export const SWAP_UNSAFE = ['pressure', 'gripRod', 'forcePin', 'singleNut', 'floating', 'noLeverLock', 'pinDrop', 'pinchHand'];
 export const SWAP_BAD = ['finger'];   // ピン穴に指を入れた：労災事故で終わり
@@ -87,7 +87,8 @@ function buildSteps(version, p) {
   ];
   if (version === 'bucket') {
     return [...remove,
-      { id: 'align:arm', kind: 'align', pin: 'arm', axes: ['x', 'y'], needRing: true, probed: false },
+      tapStep('ringOn', 'ring', null),                  // ゴムパッキンを、先にボスの上に掛けておく
+      { id: 'align:arm', kind: 'align', pin: 'arm', axes: ['x', 'y'], probed: false },
       choice('pick', [opt('link', false, 'wrongPin'), opt('arm', true)]),
       choice('side', [opt('left', true), opt('right', false, 'pinSide')]),
       tapStep('insert:arm', 'pin:arm', 'hammer', DRIVE_HITS),
@@ -176,7 +177,7 @@ export function createSwap(seed, version = 'bucket') {
     do(id) {
       const st = S.step;
       if (!st || st.kind !== 'do' || st.id !== id) return no();
-      if (id === 'lift') S.attached = 'none';
+      if (id === 'lift') { S.attached = 'none'; S.locks = { link: false, arm: false }; S.clips = { link: false, arm: false }; S.rings = 'none'; }
       if (id === 'test' && version !== 'bucket') S.leaking = p.leak;
       return next();
     },
@@ -231,7 +232,6 @@ export function createSwap(seed, version = 'bucket') {
       if (!st) return no();
       if (st.kind === 'free') return S.load !== 0 ? mistake('pressure') : next();
       if (st.kind !== 'align') return no();
-      if (st.needRing && S.rings !== 'hung') return mistake('noRing');
       if (Math.abs(S.off.x) > TOL || Math.abs(S.off.y) > TOL) return mistake('forcePin');
       if (!st.probed) return { ok: false, note: 'probeFirst' };
       return next();
@@ -241,10 +241,7 @@ export function createSwap(seed, version = 'bucket') {
       const st = S.step;
       if (!st) return no();
       if (st.kind === 'align') {
-        if (target !== 'ring' || !st.needRing) return { ok: false, note: 'notNow' };
-        if (S.rings === 'hung') return { ok: false, note: 'alreadyDone' };
-        S.rings = 'hung';
-        return { ok: true };
+        return { ok: false, note: 'notNow' };
       }
       if (st.kind === 'leak') {
         if (!target.startsWith('joint:')) return { ok: false, note: 'notNow' };
@@ -310,6 +307,7 @@ export function createSwap(seed, version = 'bucket') {
     else if (what === 'lock') { S.locks[pin] = true; S.clips[pin] = true; }
     else if (what === 'wipe') S.wiped[target.slice(4)] = true;
     else if (what === 'ringOff') S.oldRing = 'off';
+    else if (what === 'ringOn') S.rings = 'hung';
     else if (what === 'seat') S.rings = 'seated';
     else if (what === 'nuts') { const k = target.slice(5); S.nuts[k] = 2; S.locks[k] = true; }
     else if (what === 'clean' || what === 'thread') S.hoses[target.slice(6)][what] = true;
@@ -324,7 +322,6 @@ export function createSwap(seed, version = 'bucket') {
     if (!st) return;
     if (st.kind === 'free') S.load = p.load[st.pin];
     if (st.kind === 'align') S.off = st.pin === 'arm' ? { ...p.off.arm } : { x: p.off.link.x, y: 0 };
-    if (st.id === 'align:arm') { S.locks = { link: false, arm: false }; S.clips = { link: false, arm: false }; S.rings = 'none'; }
   }
   function next() { S.index += 1; enter(); return { ok: true, next: true }; }
   return S;

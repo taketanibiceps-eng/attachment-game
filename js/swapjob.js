@@ -419,12 +419,12 @@ export function createSwapJob(env) {
     if (!st) return [];
     const out = [];
     const k = kindOf(st);
-    if (st.kind === 'align') { if (!peer && st.needRing && S.rings !== 'hung') out.push(['ring', false]); return out; }
+    if (st.kind === 'align') return out;
     if (st.kind === 'leak') { if (st.checked && S.leaking) for (const i of [1, 2]) out.push(['joint:' + i, false]); return out; }
     if (st.kind === 'multi') { for (const t of st.targets) out.push([t, st.doneSet.has(t)]); return out; }
     if (st.kind !== 'tap') return out;
     if (st.target === 'chisel') return [['chisel', false]];
-    if (st.target === 'ring' && S.attached === 'old') return [['ring', false]];
+    if (st.target === 'ring') return [['ring', false]];      // ゴムパッキン：逃がす・掛ける・落とし込む
     if (S.attached === 'old') {
       for (const p of ['link', 'arm']) { if (S.locks[p]) out.push(['lock:' + p, false]); if (S.pins[p] === 'in') out.push(['pin:' + p, false]); }
       return out;
