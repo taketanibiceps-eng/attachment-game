@@ -15,6 +15,7 @@ import { createInput } from './input.js';
 import { createUI } from './ui.js';
 import { createSound } from './sound.js';
 import { createSwapJob, fallbackHoe } from './swapjob.js';
+import { debugAllowed } from './debugflag.js';
 
 const canvas = document.getElementById('stage');
 const uiRoot = document.getElementById('ui');
@@ -117,8 +118,9 @@ async function boot() {
   }
   const params = new URLSearchParams(location.search);
   const seed = Number(params.get('seed')) || (1 + Math.floor(Math.random() * 9));
-  const unsafeLimit = params.has('debug') && params.has('nolimit') ? Infinity : UNSAFE_LIMIT;   // 確認用：退場にしない
-  const fast = params.has('fast');                // 確認用：話と重機の動きを速く進める
+  const debug = debugAllowed(location.search, location.hostname);   // 確認用の入口は、手元のパソコンで開いたときだけ
+  const unsafeLimit = debug && params.has('nolimit') ? Infinity : UNSAFE_LIMIT;   // 確認用：退場にしない
+  const fast = debug && params.has('fast');                // 確認用：話と重機の動きを速く進める
   const inventory = createInventory();          // 持って歩いている道具（道具置き場の物）
   const worn = [];                              // 身に着けている装備と腰道具（車の物）
   let mode = 'walk';               // 'tbm'（朝の円陣）｜'walk'｜'jobview'（手元の画面）
@@ -454,7 +456,7 @@ async function boot() {
     if (probe.slow >= 2) { probe.done = true; scene.setQuality('low'); }
   }
 
-  if (params.has('debug')) {
+  if (debug) {
     window.__game = {
       flow, walker, inventory, worn, ui, scene, input, sound, act, seed, probe, mate, ope, player, vanState, hoeRoot,
       models: { worker: !!models.worker, hoe: !!models.hoe, tools: models.tools.size },
