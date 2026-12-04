@@ -444,7 +444,7 @@ async function boot() {
     ui.setInventory(live && mode === 'walk' ? inventory.list().map(toolName) : null, CARRY_MAX);
     const items = live && mode === 'jobview' ? J.handItems() : [];
     if (hand && !items.some((it) => it.id === hand)) hand = mode === 'jobview' ? null : hand;
-    ui.setHand({ visible: live && mode === 'jobview', items, current: hand });
+    ui.setHand({ visible: live && mode === 'jobview', items, current: hand, icons });
   }
 
   function resize() { scene.resize(canvas.clientWidth, canvas.clientHeight); }

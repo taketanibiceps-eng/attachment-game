@@ -15,6 +15,7 @@ const H = 0.62;                              // 手元の画面：アーム側�
 const A = { x: 0, y: H };                    // アーム側の穴
 const L = { x: 0.42, y: H + 0.07 };          // リンク側の穴
 const HOLE = { arm: A, link: L };
+const DROP = 0.4;                            // バケットを置くときは、地面をこれだけ下げて見せる（バケットの深さの分。ピンは地面から約1mの高さになる）
 const OFF_VIS = 0.002;                       // ずれ1mmを、画面では2mmに見せる（のぞき込んだとき、奥の穴が見える範囲に収める）
 const REST = HOE_DIM.restAngle;              // 地面に置いたときの、アタッチメントの角度
 const ARM_ANGLE = 2.13;                      // 手元の画面：アームが伸びて行く向き（左上）
@@ -29,6 +30,7 @@ const HAND_ORDER = ['waste', 'brush', 'driver', 'shino', 'sethammer', 'hammer', 
 const HOSE_STEPS = ['clean', 'thread', 'hold', 'tighten', 'valves', 'leak'];
 const CAMS = {
   main: { pos: [1.0, 1.1, 2.1], look: [0.22, 0.7, 0] },
+  deep: { pos: [1.3, 1.1, 2.9], look: [0.2, 0.36, 0.1] },      // バケットを置いているとき（下まで入るよう、少し引く）
   hose: { pos: [0.3, 1.95, 3.4], look: [-0.55, 1.9, 0] },
 };
 // 重機の形（u・v：ブームの根元から見たアームの先、tilt：アタッチメントの角度、swing：旋回）
@@ -195,15 +197,18 @@ export function createSwapJob(env) {
     earOld: lambert(0x6f5140, { side: THREE.DoubleSide }), earNew: lambert({ fork: 0x8e3a1c, breaker: 0x4a5560, bucket: 0x5d7391 }[version], { side: THREE.DoubleSide }), darkSide: lambert(0x2f3236, { side: THREE.DoubleSide }),
   };
   M.steelSide = lambert(0xaab0b5, { side: THREE.DoubleSide });
+  // 地面と、地面に載っている物（バケットを置いているときは、DROP だけ下げる）
+  const floor = new THREE.Group(); dio.add(floor);
+  let drop = 0;
   {
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(70, 70), new THREE.MeshLambertMaterial({ map: concreteTexture(24, 24) }));
-    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; dio.add(ground);
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(70, 2.0, 0.06), lambert(0xf1f1ec)); wall.position.set(0, 1.0, -9); dio.add(wall);
+    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; floor.add(ground);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(70, 2.0, 0.06), lambert(0xf1f1ec)); wall.position.set(0, 1.0, -9); floor.add(wall);
     // 奥に見える重機の車体
-    const body = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.5, 2.6), M.yellow); body.position.set(-5.6, 1.75, -0.4); body.castShadow = true; dio.add(body);
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.5, 1.1), lambert(0x9fc0d6)); cab.position.set(-4.9, 3.1, 0.3); dio.add(cab);
-    const track = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.9, 3.0), M.dark); track.position.set(-5.6, 0.45, -0.4); dio.add(track);
-    const rag = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.012, 0.5), M.rag); rag.position.set(1.1, 0.006, 0.66); rag.receiveShadow = true; dio.add(rag);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.5, 2.6), M.yellow); body.position.set(-5.6, 1.75, -0.4); body.castShadow = true; floor.add(body);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.5, 1.1), lambert(0x9fc0d6)); cab.position.set(-4.9, 3.1, 0.3); floor.add(cab);
+    const track = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.9, 3.0), M.dark); track.position.set(-5.6, 0.45, -0.4); floor.add(track);
+    const rag = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.012, 0.5), M.rag); rag.position.set(1.1, 0.006, 0.66); rag.receiveShadow = true; floor.add(rag);
   }
   const earGeo = (() => {
     const s = shapeOf([[-0.17, H - 0.2], [0.62, H - 0.2], [0.64, H + 0.1], [0.54, H + 0.21], [0.34, H + 0.2], [0.14, H + 0.15], [-0.04, H + 0.14], [-0.16, H + 0.06]]);
@@ -230,10 +235,37 @@ export function createSwapJob(env) {
       for (const x of [0.05, 0.95]) add(new THREE.BoxGeometry(0.12, 0.12, 0.8), lambert(0xc9a46a), x, 0.06, 0);   // りん木
       add(new THREE.SphereGeometry(0.018, 8, 6), M.brass, 0.98, 0.43, 0.1);                      // チゼルのグリスニップル
     } else {
-      const geo = new THREE.ExtrudeGeometry(shapeOf([[-0.35, 0.48], [-0.55, 0.3], [-0.5, 0.08], [-0.15, 0], [0.85, 0], [1.05, 0.12], [0.76, 0.42], [0.66, 0.48]]), { depth: 0.86, bevelEnabled: false });
-      geo.translate(0, 0, -0.43);
-      const shell = new THREE.Mesh(geo, bodyMat); shell.castShadow = true; shell.receiveShadow = true; g.add(shell);
-      for (const z of [-0.33, -0.11, 0.11, 0.33]) { const t = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 0.09), M.dark); t.position.set(1.08, 0.1, z); t.rotation.z = 0.5; g.add(t); }
+      // バケット。底を地面に置いてある。口と爪は重機の側（-x）、背は大きく丸く、上に耳（ブラケット）。
+      // 部品：曲げ板（上 → 背 → 底）・左右の横板・口の上の補強パイプ・刃先（カッティングエッジ）・爪5本・サイドカッター・耳の足・背の当て板
+      const W = 0.86; const TH = 0.026; const TOP = H - 0.2; const BOT = -DROP; const R = (TOP - BOT) / 2; const CX = 0.3; const CY = TOP - R; const LIP = -0.2; const EDGE = -0.36;
+      const put = (geo, mat, x = 0, y = 0, z = 0, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.z = rz; m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+      const plate = new THREE.Shape();
+      plate.moveTo(LIP, TOP); plate.lineTo(CX, TOP); plate.absarc(CX, CY, R, Math.PI / 2, -Math.PI / 2, true); plate.lineTo(EDGE, BOT);
+      plate.lineTo(EDGE, BOT + TH); plate.lineTo(CX, BOT + TH); plate.absarc(CX, CY, R - TH, -Math.PI / 2, Math.PI / 2, false); plate.lineTo(LIP, TOP - TH); plate.closePath();
+      const shellGeo = new THREE.ExtrudeGeometry(plate, { depth: W, bevelEnabled: false, curveSegments: 24 }); shellGeo.translate(0, 0, -W / 2);
+      put(shellGeo, bodyMat);
+      // 横板。口の線は、上の縁から刃先へ、少しえぐれて下りる
+      const side = new THREE.Shape();
+      side.moveTo(LIP, TOP); side.lineTo(CX, TOP); side.absarc(CX, CY, R, Math.PI / 2, -Math.PI / 2, true); side.lineTo(EDGE, BOT);
+      side.quadraticCurveTo(LIP + 0.06, CY - 0.05, LIP, TOP);
+      const sideGeo = new THREE.ExtrudeGeometry(side, { depth: 0.024, bevelEnabled: false, curveSegments: 24 });
+      put(sideGeo, bodyMat, 0, 0, W / 2 - 0.024); put(sideGeo, bodyMat, 0, 0, -W / 2);
+      put(new THREE.CylinderGeometry(0.032, 0.032, W, 12), bodyMat, LIP + 0.005, TOP - 0.016, 0).rotation.x = Math.PI / 2;      // 口の上の補強パイプ
+      put(new THREE.BoxGeometry(0.2, 0.036, W + 0.02), M.dark, EDGE - 0.04, BOT + 0.018, 0);                                      // 刃先
+      const toothGeo = new THREE.ExtrudeGeometry(shapeOf([[0.06, 0], [0.06, 0.06], [-0.06, 0.056], [-0.22, 0.014], [-0.22, 0]]), { depth: 0.075, bevelEnabled: false });
+      toothGeo.translate(0, 0, -0.0375);
+      for (const z of [-0.37, -0.185, 0, 0.185, 0.37]) put(toothGeo, M.steel, EDGE - 0.1, BOT + 0.004, z);                           // 爪
+      // サイドカッター（横板の口の下のほうに付く）
+      const cutGeo = new THREE.ExtrudeGeometry(shapeOf([[EDGE - 0.02, BOT + 0.04], [EDGE + 0.1, BOT + 0.04], [LIP + 0.03, CY - 0.02], [LIP - 0.05, CY - 0.02]]), { depth: 0.03, bevelEnabled: false });
+      put(cutGeo, M.dark, 0, 0, W / 2); put(cutGeo, M.dark, 0, 0, -W / 2 - 0.03);
+      // 耳の足：耳の板を、丸い背まで下ろしてつなぐ
+      const a0 = Math.acos((0.64 - CX) / R);
+      const foot = new THREE.Shape();
+      foot.moveTo(CX, TOP + 0.002); foot.lineTo(0.64, TOP + 0.002); foot.lineTo(0.64, CY + R * Math.sin(a0)); foot.absarc(CX, CY, R, a0, Math.PI / 2, false); foot.closePath();
+      const footGeo = new THREE.ExtrudeGeometry(foot, { depth: 0.035, bevelEnabled: false, curveSegments: 10 });
+      for (const z of [0.165, -0.2]) put(footGeo, earMat, 0, 0, z);
+      // 背の当て板（すり減り止めの帯）3本
+      for (const t of [-0.25, -0.75, -1.25]) put(new THREE.BoxGeometry(0.02, 0.07, W + 0.004), M.dark, CX + (R + 0.006) * Math.cos(t), CY + (R + 0.006) * Math.sin(t), 0, t);
     }
     dio.add(g);
     return g;
@@ -261,7 +293,6 @@ export function createSwapJob(env) {
   }
   // グリスニップル（4か所）
   const NIP = { 'nip:1': { x: A.x, y: A.y + 0.1, g: armGroup }, 'nip:2': { x: L.x, y: L.y + 0.085, g: linkGroup }, 'nip:3': { x: J.x, y: J.y + 0.04, g: armGroup }, 'nip:4': { x: Q.x, y: Q.y + 0.04, g: armGroup } };
-  const NIP_MARK = { 'nip:1': { x: A.x - 0.2, y: A.y + 0.14 }, 'nip:2': { x: L.x + 0.26, y: L.y + 0.12 }, 'nip:3': { x: J.x + 0.24, y: J.y + 0.1 }, 'nip:4': { x: Q.x - 0.3, y: Q.y + 0.02 } };
   const nips = {};
   for (const [id, n] of Object.entries(NIP)) {
     const dot = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 6), M.brass); dot.position.set(n.x, n.y, 0.07); n.g.add(dot);
@@ -349,6 +380,9 @@ export function createSwapJob(env) {
     const install = S.attached !== 'old';
     if (!st || st.kind !== 'align') peer = false;
     oldAtt.visible = !install; newAtt.visible = install;
+    // バケットを置いているときは、地面を下げる（バケットの深さの分）
+    drop = !install || version === 'bucket' ? DROP : 0;
+    floor.position.y = -drop; mate.root.position.y = -drop;
     // アームとリンクのずれ
     let ax = 0; let ay = 0; let lx = 0;
     if (install) {
@@ -364,8 +398,8 @@ export function createSwapJob(env) {
       const g = pins[p]; const c = HOLE[p];
       // 抜くときは、手前から叩いて向こうへ抜く。入れるときは、手前から入れる
       if (S.pins[p] === 'in' || id === 'insert:' + p) { const out = (1 - S.pinPos[p]) * 0.6; g.rotation.set(0, 0, 0); g.position.set(c.x, c.y, install ? out : -out); }
-      else if (S.kept[p] === 'stand') { g.rotation.set(-Math.PI / 2, 0, 0); g.position.set(KEEP[p].x, 0.27, KEEP[p].z); }
-      else { g.rotation.set(0, Math.PI / 2, 0); g.position.set(0.75, 0.045, 0.95); }
+      else if (S.kept[p] === 'stand') { g.rotation.set(-Math.PI / 2, 0, 0); g.position.set(KEEP[p].x, 0.27 - drop, KEEP[p].z); }
+      else { g.rotation.set(0, Math.PI / 2, 0); g.position.set(0.75, 0.045 - drop, 0.95); }
       // 抜け止めは、ロックボルトとナット。ボルトが通っていれば見せ、ナットは掛かっている数だけ（内側 → 外側）
       locks[p].visible = false;
       nuts[p].group.visible = S.locks[p];
@@ -381,7 +415,7 @@ export function createSwapJob(env) {
       r.visible = !install || version === 'bucket';
       if (ringState === 'seated') { r.rotation.set(0, 0, 0); r.position.set(A.x + armGroup.position.x, A.y + armGroup.position.y, r.userData.z); }
       else if (ringState === 'hung') { r.rotation.set(0, 0, 0); r.position.set(A.x - 0.02, A.y + 0.2, r.userData.z > 0 ? 0.215 : -0.215); }
-      else { r.rotation.set(Math.PI / 2, 0, 0); r.position.set(0.5 + (r.userData.z > 0 ? 0.12 : -0.1), 0.5, 0.25); }
+      else { r.rotation.set(Math.PI / 2, 0, 0); r.position.set(0.06 + (r.userData.z > 0 ? 0.12 : -0.1), H - 0.2 + 0.016, 0.31); }
     }
     for (const [nid, blob] of Object.entries(nips)) blob.visible = install && S.greased.has(nid);
     for (const i of [1, 2]) {
@@ -397,21 +431,19 @@ export function createSwapJob(env) {
     if (newAtt.userData.lugs) { newAtt.userData.lugs.up.visible = !S.flipped; newAtt.userData.lugs.down.visible = S.flipped; }
   }
 
-  // 札を付ける所（手元の画面の中の位置）
-  function anchor(target) {
-    // ピンにグリスを塗る段：札は、立ててあるピンの所に出す
-    if (S.step && S.step.id === 'coat') return target === 'pin:link' ? [KEEP.link.x - 0.2, 0.72, KEEP.link.z] : [KEEP.arm.x + 0.12, 0.52, KEEP.arm.z];
-    if (target === 'pin:arm') return [A.x - 0.2, A.y - 0.15, 0.3];
-    if (target === 'lock:arm') return [A.x - 0.2, A.y + 0.21, 0.3];
-    if (target === 'pin:link') return [L.x + 0.3, L.y - 0.16, 0.3];
-    if (target === 'lock:link') return [L.x + 0.3, L.y + 0.2, 0.3];
-    if (target === 'ring') return [A.x + 0.22, A.y + 0.42, 0.2];
-    if (target === 'chisel') return [0.98, 0.6, 0.2];
-    if (target === 'bush') return [A.x - 0.26, A.y + 0.06, 0.3];
-    if (target.startsWith('nip:')) return [NIP_MARK[target].x, NIP_MARK[target].y, 0.1];
-    const i = Number(target.slice(-1)); const side = i === 1 ? 1 : -1;
-    if (target.startsWith('joint:')) return [JOINT[i].x + side * 0.36, JOINT[i].y + side * 0.03, 0.2];
-    return [VALVE[i].x + side * 0.34, VALVE[i].y + side * 0.03, 0.2];
+  // 押す所の印を置く所（手元の画面の中の、物そのものの位置）
+  function spotAt(target) {
+    // ピンにグリスを塗る段：印は、立ててあるピンの所に出す
+    if (S.step && S.step.id === 'coat') { const k = KEEP[target.slice(4)]; return [k.x, 0.47 - drop, k.z]; }
+    if (target.startsWith('pin:')) { const h = HOLE[target.slice(4)]; return [h.x, h.y, 0.27]; }
+    if (target.startsWith('lock:')) { const h = HOLE[target.slice(5)]; return [h.x, h.y + 0.12, 0.25]; }
+    if (target === 'ring') { const p = rings[0].position; return [p.x, p.y, p.z]; }
+    if (target === 'chisel') return [0.98, 0.43, 0.1];
+    if (target === 'bush') return [A.x, A.y, 0.28];
+    if (target.startsWith('nip:')) { const n = NIP[target]; return [n.x + n.g.position.x, n.y + n.g.position.y, 0.08]; }
+    const i = Number(target.slice(-1));
+    if (target.startsWith('joint:')) return [JOINT[i].x, JOINT[i].y, 0.18];
+    return [VALVE[i].x, VALVE[i].y, 0.2];
   }
   const labelOf = (target) => {
     if (target.startsWith('lock:')) {
@@ -424,30 +456,6 @@ export function createSwapJob(env) {
     }
     return T.TARGET[target] || T.TARGET[target.split(':')[0]];
   };
-  // いまの段で、札を出す物。[名前, 済んだか]
-  function targets() {
-    const st = S.step;
-    if (!st) return [];
-    const out = [];
-    const k = kindOf(st);
-    if (st.kind === 'align') return out;
-    if (st.kind === 'leak') { if (st.checked && S.leaking) for (const i of [1, 2]) out.push(['joint:' + i, false]); return out; }
-    if (st.kind === 'multi') { for (const t of st.targets) out.push([t, st.doneSet.has(t)]); return out; }
-    if (st.kind !== 'tap') return out;
-    if (st.target === 'chisel') return [['chisel', false]];
-    if (st.target === 'bush') return [['bush', false]];
-    if (st.target === 'ring') return [['ring', false]];      // ゴムパッキン：逃がす・掛ける・落とし込む
-    if (S.attached === 'old') {
-      for (const p of ['link', 'arm']) { if (S.locks[p]) out.push(['lock:' + p, false]); if (S.pins[p] === 'in') out.push(['pin:' + p, false]); }
-      return out;
-    }
-    for (const p of ['arm', 'link']) {
-      if (S.pins[p] !== 'in') out.push(['pin:' + p, false]);
-      else if (!S.locks[p] || !S.clips[p]) out.push(['lock:' + p, false]);
-    }
-    return out;
-  }
-
   async function reply(who, text, ms = 500) { lock = true; await beat(ms); ui.bubble(who, text); lock = false; env.refresh(); }
 
   // 物の札を押した
@@ -463,7 +471,9 @@ export function createSwapJob(env) {
     if (r.need) {
       const action = { hammer: 'drive', driver: 'unlock', grease: 'grease', cleaner: 'clean', spanner: 'hose', nut: 'nut', brush: 'brush', waste: 'wipe' }[r.need];
       if (!hasAny(USES[r.need])) { env.lack(action); return; }
-      ui.toast(T.needHand(T.HAND_LABEL[USES[r.need].find((id) => env.hasTool(id))]));
+      const want = USES[r.need].find((id) => env.hasTool(id));
+      ui.toast(T.needHand(T.HAND_LABEL[want]));
+      ui.hintHand(want);      // 絵の並びのどれかを、光らせて教える
       return;
     }
     if (r.note) { env.note(r.note); return; }
@@ -541,24 +551,27 @@ export function createSwapJob(env) {
     handItems: () => HAND_ORDER.filter((id) => env.hasTool(id)).map((id) => ({ id, label: T.HAND_LABEL[id] })),
     viewMarks() {
       if (lock || !S.step) return [];
-      return targets().map(([target, done]) => {
-        const a = anchor(target);
+      // 文字の札は出さない。押す所そのものに、光る丸を出す（名前は、読み上げと長押しのために持たせるだけ）
+      return S.spots().map(({ target, done, left, tag }) => {
+        const a = spotAt(target);
         const p = scene.screenOf(VIEW_AT.x + a[0], a[1], VIEW_AT.z + a[2]);
-        return done ? { id: 'd:' + target, x: p.x, y: p.y, text: T.MARK.done, kind: 'checked' } : { id: 'm:' + target, x: p.x, y: p.y, text: labelOf(target), kind: 'check', event: 'j:tap:' + target };
+        if (done) return { id: 'd:' + target, x: p.x, y: p.y, text: T.MARK.done, kind: 'spot-done' };
+        return { id: 'm:' + target, x: p.x, y: p.y, text: left ? String(left) : '', kind: 'spot', event: 'j:tap:' + target, name: labelOf(target), tag: tag ? T.SIDE[target.split(':')[1]] : '' };
       });
     },
     marks: () => [],
     camera() {
       // 穴をのぞき込む：ピンを入れる側から、穴の正面に顔を寄せる
       if (peer && S.step && S.step.kind === 'align') { const h = HOLE[S.step.pin]; return { pos: [VIEW_AT.x + h.x, h.y + 0.012, VIEW_AT.z + 0.6], look: [VIEW_AT.x + h.x, h.y, VIEW_AT.z] }; }
-      const c = S.step && HOSE_STEPS.includes(S.step.id) ? CAMS.hose : CAMS.main;
+      const c = S.step && HOSE_STEPS.includes(S.step.id) ? CAMS.hose : drop ? CAMS.deep : CAMS.main;
       return { pos: [VIEW_AT.x + c.pos[0], c.pos[1], VIEW_AT.z + c.pos[2]], look: [VIEW_AT.x + c.look[0], c.look[1], VIEW_AT.z + c.look[2]] };
     },
     // 吹き出しを出す所（手元の画面）
     screenOf(who, rect) {
-      if (who === 'partner') return scene.screenOf(VIEW_AT.x + 0.35, 1.95, VIEW_AT.z - 1.25);
-      if (who === 'hoe') return { x: rect.left + rect.width * 0.4, y: rect.top + 150 };
-      return { x: rect.left + rect.width * 0.5, y: rect.top + rect.height * 0.86 };
+      // 押す所（ピンのまわり）にかぶらない所へ出す：相番者＝右上、オペ＝左（重機の側）、自分＝左下
+      if (who === 'partner') return { x: rect.right - 108, y: rect.top + 84, align: 'right' };
+      if (who === 'hoe') return { x: rect.left + 12, y: rect.top + 122, align: 'left' };
+      return { x: rect.left + 12, y: rect.bottom - 10, align: 'left', stack: -1 };
     },
 
     async act(event) {

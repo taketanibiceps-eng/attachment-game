@@ -306,6 +306,20 @@ export function createSwap(seed, version = 'bucket') {
       effect(st, target);
       return next();
     },
+    // 今の段で押す所。[{ target, done, left（残りの回数。2回以上の所だけ）, tag（どちら側かを書く所）}]
+    // 出すのは、今やる所だけ。順番を間違えやすい段（リンク側のピンを先に抜く）は、間違いのほうも出す
+    spots() {
+      const st = S.step;
+      if (!st) return [];
+      if (st.kind === 'multi') return st.targets.map((t) => ({ target: t, done: st.doneSet.has(t) }));
+      if (st.kind === 'leak') return st.checked && S.leaking ? [{ target: 'joint:' + S.leaking, done: false }] : [];
+      if (st.kind !== 'tap') return [];
+      const traps = Object.keys(st.trap || {});
+      const main = { target: st.target, done: false };
+      if (st.count > 1) main.left = st.count - st.progress;
+      if (traps.length) main.tag = true;
+      return [main, ...traps.map((t) => ({ target: t, done: false, tag: true }))];
+    },
     // 動かしてもらったあと、ホースの口の油の漏れを確かめる。how：'eye'（目で見る）｜'hand'（手でさわる。高い圧の油で、けがをする）
     check(how = 'eye') {
       const st = S.step;
