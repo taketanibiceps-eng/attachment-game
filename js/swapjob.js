@@ -41,6 +41,7 @@ const POSE = {
   restA: { swing: 0, u: HOE_DIM.restU, v: HOE_DIM.pinH - HOE_DIM.pivotY, tilt: REST },
   liftA: { swing: 0, u: 2.3, v: 0.6 },
   liftB: { swing: SWING_B, u: 2.3, v: 0.6 },
+  holdB: { swing: SWING_B, u: 1.85, v: 0.3 },     // 次のアタッチメントの手前で止めて待つ（耳の間には、まだ入れない。その間に、ゴムパッキンなどの準備をする）
   restB: { swing: SWING_B, u: HOE_DIM.restU, v: HOE_DIM.pinH - HOE_DIM.pivotY },
 };
 const WORK = [
@@ -643,10 +644,11 @@ export function createSwapJob(env) {
   const queue = [];            // 重機の動きの並び：{ to, then }
   const idxOf = (id) => S.steps.findIndex((s) => s.id === id);
   const armIdx = idxOf('align:arm');
+  const bringIdx = idxOf('bring');
   // ゴムパッキンを外す段：アームは上がって次のアタッチメントへ行ったあと。外したバケットの所へ戻って外す
   const ringTime = () => !!S.step && S.step.id === 'ringOff';
   // 押す所にするゴムパッキン：外す段では、手前から見える向こう側の耳の物（手前の耳の物は、板の裏に隠れる）
-  const ringShown = () => rings[ringTime() ? 1 : 0];
+  const ringShown = () => rings[ringTime() || (!!S.step && S.step.id === 'ringOn') ? 1 : 0];
   const group = () => (S.attached === 'old' || ringTime() ? 'remove' : S.step && ['recheck', 'leak'].includes(S.step.id) ? 'after' : 'install');
   const stand = () => (phase === 'readyA' || (phase === 'readyB' && ringTime()) ? STAND.a : phase === 'readyB' || phase === 'readyLeak' ? STAND.b : null);
   const nearStand = () => { const s = stand(); return !!s && Math.hypot(walker.pos.x - s.x, walker.pos.z - s.z) < STAND_REACH; };
@@ -663,7 +665,8 @@ export function createSwapJob(env) {
     const install = S.attached !== 'old' && !ringTime();
     if (!st || st.kind !== 'align') peer = false;
     oldAtt.visible = !install; newAtt.visible = install;
-    armGroup.visible = !ringTime();          // ゴムパッキンを外すときは、アームはもう上がって、ここには無い
+    // ゴムパッキンを外すときは、アームはもう上がって、ここには無い。付けるときも、アームを下ろしてもらうまでは、ここには無い
+    armGroup.visible = !ringTime() && !(install && S.index <= bringIdx);
     // バケットを置いているときは、地面を下げる（バケットの深さの分）
     drop = !install || version === 'bucket' ? DROP : 0;
     floor.position.y = -drop; mate.root.position.y = -drop;
@@ -704,7 +707,7 @@ export function createSwapJob(env) {
     rod.visible = id.startsWith('drive:') && st.progress >= 1;
     if (rod.visible) { const p = id.slice(6); rod.position.set(HOLE[p].x, HOLE[p].y, 0.26 - (1 - S.pinPos[p]) * 0.6 + 0.4); }
     // ゴム（Oリング）：外すバケットは、アームとバケットの間にある → アームが上がると、耳の板の内側に残る → つまんで外す。
-    // 付けるバケットは、置いてある → ボスの上に掛ける → 溝へ落とし込む
+    // 付けるバケットは、置いてある → アームが来る前に、耳の板の内側（ピン穴の口）へ付ける。アームが下りると、アームとバケットの間に入る
     const ringState = (install ? 'n:' : 'o:') + (install ? S.rings : S.oldRing !== 'seated' ? 'taken' : ringTime() ? 'left' : 'seated');
     for (const r of rings) {
       r.visible = !install || version === 'bucket';
@@ -712,7 +715,7 @@ export function createSwapJob(env) {
       if (ringState.endsWith('seated')) { r.rotation.set(0, 0, 0); goal.set(A.x + armGroup.position.x, A.y + armGroup.position.y, r.userData.z); }
       else if (ringState === 'o:left') { r.rotation.set(0, 0, 0); goal.set(A.x, A.y, r.userData.z > 0 ? 0.15 : -0.15); }
       else if (ringState === 'o:taken') { r.rotation.set(Math.PI / 2, 0, 0); goal.set(A.x + 0.02, A.y + 0.34, r.userData.z > 0 ? 0.02 : -0.01); }
-      else if (ringState.endsWith('hung')) { r.rotation.set(0, 0, 0); goal.set(A.x - 0.02, A.y + 0.2, r.userData.z > 0 ? 0.215 : -0.215); }
+      else if (ringState === 'n:set') { r.rotation.set(0, 0, 0); goal.set(A.x, A.y, r.userData.z > 0 ? 0.15 : -0.15); }
       else { r.rotation.set(Math.PI / 2, 0, 0); goal.set(0.06 + (r.userData.z > 0 ? 0.12 : -0.1), H - 0.2 + 0.016, 0.31); }
       // 手で動かしたときは、なめらかに動く。バケットが替わったときは、すぐ置き直す
       if (r.userData.state && r.userData.state[0] === ringState[0] && dt < 1) r.position.lerp(goal, Math.min(1, dt * 9)); else r.position.copy(goal);
@@ -814,6 +817,7 @@ export function createSwapJob(env) {
     },
     peekRaise(ms = 4000) { raiseUntil = performance.now() + ms; },
     // 確認用：押す所の、場面の座標
+    get armShown() { return armGroup.visible; },
     spotWorld(target) { const a = spotAt(target); return [VIEW_AT.x + a[0], a[1], VIEW_AT.z + a[2]]; },
     get raised() { return raiseNow; },
     get acting() { return shot ? shot.kind : null; },
@@ -865,6 +869,7 @@ export function createSwapJob(env) {
       // 穴を合わせる：のぞき込んでいる間は、確かめる（指・シノ）。顔を上げてから、ピンを入れる
       if (st.kind === 'align') return peer ? [{ event: 'j:probe:finger', label: T.BUTTON.probeFinger }, { event: 'j:probe:shino', label: T.BUTTON.probeShino }, { event: 'j:peer', label: T.BUTTON.peerOff }] : [{ event: 'j:peer', label: T.BUTTON.peer, kind: 'signal' }, { event: 'j:proceed', label: T.BUTTON.insertPin }];
       if (st.id === 'lift') return [{ event: 'j:lift', label: T.BUTTON.liftSig, kind: 'signal' }];
+      if (st.id === 'bring') return [{ event: 'j:bring', label: T.BUTTON.bringSig, kind: 'signal' }];
       if (st.id === 'test') return [{ event: 'j:test', label: T.BUTTON.testSig, kind: 'signal' }];
       if (st.kind === 'leak') return [{ event: 'j:check', label: T.BUTTON.leakCheck }, { event: 'j:touch', label: T.BUTTON.leakTouch }, { event: 'j:finish', label: T.BUTTON.leakDone, kind: 'signal' }];
       return [];
@@ -998,7 +1003,18 @@ export function createSwapJob(env) {
         ui.bubble('player', T.SPEECH.lift); sound.play('whistle'); env.player.setPose('raise'); raises.push('lift');
         three.attach(rig.node); rig.node = null;                 // はじめのバケットは、A に置いたまま
         setTimeout(() => ui.bubble('hoe', T.SPEECH.liftOk), fast ? 0 : 700);
-        run([POSE.liftA, POSE.liftB, POSE.restB], () => { phase = 'readyB'; env.player.setPose(null); ui.bubble('hoe', T.SPEECH.liftDone); sound.play('ack'); env.refresh(); });
+        run([POSE.liftA, POSE.liftB, POSE.holdB], () => { phase = 'readyB'; env.player.setPose(null); ui.bubble('hoe', T.SPEECH.liftDone); sound.play('ack'); env.refresh(); });
+        env.refresh();
+        return;
+      }
+      if (event === 'j:bring') {
+        // 付ける物の準備が済んだ：離れて合図し、アームを耳の間へ下ろしてもらう
+        if (!S.do('bring').ok) return;
+        env.exitView(); env.teleport(SAFE_SPOT);
+        phase = 'moving';
+        ui.bubble('player', T.SPEECH.bring); sound.play('whistle'); env.player.setPose('raise'); raises.push('bring');
+        setTimeout(() => ui.bubble('hoe', T.SPEECH.bringOk), fast ? 0 : 700);
+        run([POSE.restB], () => { phase = 'readyB'; env.player.setPose(null); ui.bubble('hoe', T.SPEECH.bringDone); sound.play('ack'); env.refresh(); });
         env.refresh();
         return;
       }

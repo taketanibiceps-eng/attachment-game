@@ -103,13 +103,15 @@ function buildSteps(version, p) {
     tapStep('ringOff', 'ring', null),
   ];
   // 付ける骨組み（3つの版とも同じ）：アーム側のピン → リンク側のピン（バケットシリンダーで合わせる）→ エンジン停止とロック → ロックボルト2か所。ピンは手で入れる
-  //   ring：ゴムパッキンを見て、掛ける段を入れる（バケット）／side：ピンを入れる側を選ぶ（バケット）／nut：ナットの数を選ぶ（Zフォーク・ブレーカー）
+  //   ring：ゴムパッキンを見て、バケットに付ける段を入れる（バケット）／side：ピンを入れる側を選ぶ（バケット）／nut：ナットの数を選ぶ（Zフォーク・ブレーカー）
   const pins = ({ ring = false, side = false, nut = false } = {}) => [
     multi('coat', ['pin:arm', 'pin:link'], 'grease'),    // ピンにグリスを塗ってから入れる
     ...(ring ? [
       choice('ringCheck', [opt('skip', false, 'ringNoCheck'), opt('look', true)]),   // ゴムパッキンに、傷・切れが無いかを見る
-      tapStep('ringOn', 'ring', null),                                             // アームを合わせる前に、ボスの上に掛けておく
+      tapStep('ringOn', 'ring', null),                                             // アームとバケットの間に入る物。アームが来る前に、バケットの決まった所（耳の内側、ピン穴の口）へ付けておく
     ] : []),
+    // 付ける物の準備が済んでから、離れて合図し、アームを下ろしてもらう（それまで、アームは手前で止めてある）
+    { id: 'bring', kind: 'do' },
     { id: 'align:arm', kind: 'align', pin: 'arm', axes: ['x', 'y'], probed: false },
     choice('pick', [opt('arm', true), opt('link', false, 'wrongPin')]),
     ...(side ? [choice('side', [opt('left', true), opt('right', false, 'pinSide')])] : []),
@@ -131,7 +133,6 @@ function buildSteps(version, p) {
   if (version === 'bucket') {
     return [...remove,
       ...pins({ ring: true, side: true }),
-      tapStep('seat', 'ring', null),
       multi('grease', NIPPLES, 'grease'),
       { id: 'test', kind: 'do' },
       recheck,
@@ -190,7 +191,7 @@ export function createSwap(seed, version = 'bucket') {
     oldRing: 'seated',                       // 外すバケットのゴム（Oリング）：'seated'（アームとバケットの間）｜'off'（アームが上がったあとで、外した）
     relieved: false,                         // リンク側を抜いたあと、リンクを逃がしてもらったか
     kept: { link: null, arm: null },         // 抜いたピンの置き方
-    rings: 'none',                           // 付けるバケットのゴム（Oリング）：'none'｜'hung'（ボスの上に掛けた）｜'seated'（落とし込んだ）
+    rings: 'none',                           // 付けるバケットのゴム（Oリング）：'none'｜'set'（バケットの決まった所に付けた。アームを下ろす前）
     hoses: { 1: { clean: false, thread: false, tight: false }, 2: { clean: false, thread: false, tight: false } },
     valves: { 1: false, 2: false },
     greased: new Set(),
@@ -365,10 +366,9 @@ export function createSwap(seed, version = 'bucket') {
     else if (what === 'wipe') S.wiped[target.slice(4)] = true;
     else if (what === 'brush') S.brushed[target.slice(5)] = true;
     else if (what === 'ringOff') S.oldRing = 'off';
-    else if (what === 'ringOn') S.rings = 'hung';
+    else if (what === 'ringOn') S.rings = 'set';
     else if (what === 'coat') S.coated[target.slice(4)] = true;
     else if (what === 'bush') S.bushed = true;
-    else if (what === 'seat') S.rings = 'seated';
     else if (what === 'nuts') { const k = target.slice(5); S.nuts[k] = 2; S.locks[k] = true; }
     else if (what === 'clean' || what === 'thread') S.hoses[target.slice(6)][what] = true;
     else if (what === 'tighten') S.hoses[target.slice(6)].tight = true;

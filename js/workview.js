@@ -10,7 +10,7 @@ const TIMING = {
   boltOut: [1100, 0.5], boltIn: [1100, 0.6], lever: [1000, 0.5], twist: [1300, 0.65],
 };
 const STEP_KIND = {
-  wipe: 'wipe', brush: 'brush', ringOff: 'ring', ringOn: 'ring', seat: 'ring', insert: 'push', bush: 'push', hole: 'driver',
+  wipe: 'wipe', brush: 'brush', ringOff: 'ring', ringOn: 'ring', insert: 'push', bush: 'push', hole: 'driver',
   coat: 'gun', grease: 'gun', greaseChisel: 'gun', clean: 'spray', thread: 'twist', tighten: 'wrench', valves: 'lever',
 };
 
@@ -40,7 +40,10 @@ export function focusOf(step) {
   if (!step) return null;
   const what = step.id.split(':')[0];
   const side = what === 'drive' || what === 'insert';
-  // ゴムパッキンを外す段：耳の板の間にあるので、上からのぞく
+  // ゴムパッキンを付ける段：置いてあるゴムパッキンと、付ける先（耳の内側、ピン穴の口）を、上からのぞく。アームを下ろしてもらう前も、耳の間を見る
+  if (step.id === 'ringOn') return { targets: ['ring', 'pin:arm'], view: 'top' };
+  if (step.id === 'bring') return { targets: ['pin:arm'], view: 'top' };
+  // ゴムパッキンを外す段：耳の板の間なので、上からのぞく
   if (step.kind === 'tap') return { targets: [step.target, ...Object.keys(step.trap || {})], view: side ? 'side' : step.id === 'ringOff' ? 'top' : 'front' };
   if (step.kind === 'multi') return { targets: [...step.targets], view: 'front' };
   if (step.kind === 'free') return { targets: ['pin:' + step.pin], view: 'side' };
