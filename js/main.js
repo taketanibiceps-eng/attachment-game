@@ -377,7 +377,7 @@ async function boot() {
     if (event === 'sound') { sound.setMuted(!sound.muted); ui.setSound(!sound.muted); return; }
     if (event === 'order') { ui.showOrder(T.ORDERS[job]); return; }
     if (event === 'bag') { ui.showBag([...worn, ...inventory.list()].map((id) => ({ id, name: toolName(id) })), icons); return; }
-    if (event.startsWith('hand:')) { const id = event.slice(5); hand = id === 'none' ? null : id; sound.play('click'); refresh(); return; }
+    if (event.startsWith('hand:')) { const id = event.slice(5); hand = id; sound.play('click'); refresh(); return; }
     if (event.startsWith('store:toggle:')) {
       inventory.toggle(event.slice(13)); sound.play('click');
       if (hand && !hasTool(hand)) hand = null;

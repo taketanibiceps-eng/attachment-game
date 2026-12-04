@@ -268,7 +268,7 @@ export function createSwap(seed, version = 'bucket') {
       if (!st.probed) return { ok: false, note: 'probeFirst' };
       return next();
     },
-    // 物を押す。hand：手に持っている道具（null＝素手）
+    // 物を押す。hand：手に持っている道具（null＝何も持っていない）
     tap(target, hand = null) {
       const st = S.step;
       if (!st) return no();

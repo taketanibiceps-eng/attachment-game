@@ -1,7 +1,7 @@
 // 操作画面（3Dの上に重ねる DOM）。帯、ボタン、持ち物、吹き出し、止めて出す文、倉庫、結果。
 // 説明文は自動では出さない。出すのは「説明」を押したときだけ。
 
-import { BUTTON, TITLE, INTRO, CONTROLS, ROTATE, MISTAKE_TITLE, ORDER, STORE, BAG, RESULT, HAND_NONE } from './text.js';
+import { BUTTON, TITLE, INTRO, CONTROLS, ROTATE, MISTAKE_TITLE, ORDER, STORE, BAG, RESULT } from './text.js';
 import { PAD } from './input.js';
 
 function el(tag, className, text) {
@@ -15,9 +15,6 @@ const ARM_DELAY_MS = 400;    // ボタンが出てから受け付けるまでの
 
 // 退場の画面に出す、元請けの顔（鬼の形相）
 const ANGRY_FACE = '<svg viewBox="0 0 120 104" width="92" height="80" aria-hidden="true">' + '<circle cx="60" cy="62" r="38" fill="#d8281e" stroke="#1a1a1a" stroke-width="3"/>' + '<path d="M20 52 A40 40 0 0 1 100 52 L108 57 L12 57 Z" fill="#ffffff" stroke="#1a1a1a" stroke-width="3" stroke-linejoin="round"/>' + '<path d="M30 62 L54 73 M90 62 L66 73" stroke="#1a1a1a" stroke-width="6" stroke-linecap="round"/>' + '<circle cx="46" cy="76" r="5" fill="#ffffff"/><circle cx="74" cy="76" r="5" fill="#ffffff"/>' + '<circle cx="47" cy="76" r="2.2" fill="#1a1a1a"/><circle cx="73" cy="76" r="2.2" fill="#1a1a1a"/>' + '<path d="M42 92 Q60 82 78 92 L75 98 Q60 91 45 98 Z" fill="#ffffff" stroke="#1a1a1a" stroke-width="2.5" stroke-linejoin="round"/>' + '<path d="M52 90 V95 M60 88.5 V93.5 M68 90 V95" stroke="#1a1a1a" stroke-width="1.6"/>' + '<path d="M104 22 l8 -6 M108 30 l10 0 M100 14 l2 -9" stroke="#d8281e" stroke-width="4" stroke-linecap="round"/>' + '<path d="M16 22 l-8 -6 M12 30 l-10 0 M20 14 l-2 -9" stroke="#d8281e" stroke-width="4" stroke-linecap="round"/>' + '</svg>';
-
-// 「素手」の絵（道具の絵と並べる）
-const BARE_HAND = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 60 40"><g fill="#f1c9a2" stroke="#6b4a2e" stroke-width="1.6" stroke-linejoin="round"><rect x="21" y="5" width="5" height="17" rx="2.5"/><rect x="27" y="3" width="5" height="19" rx="2.5"/><rect x="33" y="5" width="5" height="17" rx="2.5"/><rect x="39" y="9" width="4.6" height="14" rx="2.3"/><path d="M20.5 18h23.5v8a11 11 0 0 1-11 11h-4a11 11 0 0 1-9.5-5.5l-6.3-10.6a2.6 2.6 0 0 1 4.4-2.8l2.9 3.9z"/></g></svg>');
 
 export function createUI(root, onAction, { screenPos } = {}) {
   root.textContent = '';
@@ -131,10 +128,10 @@ export function createUI(root, onAction, { screenPos } = {}) {
 
     // 作業の画面で、手に持つ道具を選ぶ並び。items：[{id, label}]、current：今の道具
     setHand({ visible, items = [], current = null, icons = new Map() }) {
-      hand.hidden = !visible;
+      hand.hidden = !visible || !items.length;      // 持てる道具が無ければ、並びごと出さない
       if (!visible) return;
-      // 文字ではなく、道具の絵を並べる。1列で絵が小さくなりすぎるときは、2列にする
-      const n = items.length + 1;
+      // 文字ではなく、道具の絵を並べる（素手は並べない）。1列で絵が小さくなりすぎるときは、2列にする
+      const n = Math.max(1, items.length);
       const room = window.innerHeight - hand.offsetTop - 16;
       const one = Math.floor((room - (n - 1) * 3) / n);
       const two = one < 34;
@@ -146,10 +143,9 @@ export function createUI(root, onAction, { screenPos } = {}) {
       if (key === lastHand) return;
       lastHand = key;
       hand.textContent = '';
-      const all = [{ id: 'none', label: HAND_NONE }, ...items];
-      for (const it of all) {
-        const src = it.id === 'none' ? BARE_HAND : icons.get(it.id);
-        const b = el('button', 'hand-btn' + ((current || 'none') === it.id ? ' is-on' : ''), src ? '' : it.label);
+      for (const it of items) {
+        const src = icons.get(it.id);
+        const b = el('button', 'hand-btn' + (current === it.id ? ' is-on' : ''), src ? '' : it.label);
         b.type = 'button';
         b.dataset.tool = it.id;
         b.title = it.label; b.setAttribute('aria-label', it.label);
@@ -158,8 +154,9 @@ export function createUI(root, onAction, { screenPos } = {}) {
         b.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); if (!paused) onAction('hand:' + it.id); });
         hand.append(b);
       }
-      // 今、手に持っている物の名前だけ、並びの左上に小さく出す
-      hand.append(el('div', 'hand-name', (all.find((it) => it.id === (current || 'none')) || all[0]).label));
+      // 今、手に持っている物の名前だけ、並びの左上に小さく出す（何も持っていない間は出さない）
+      const held = items.find((it) => it.id === current);
+      if (held) hand.append(el('div', 'hand-name', held.label));
     },
 
     // 持ち替える道具の絵を、しばらく光らせる

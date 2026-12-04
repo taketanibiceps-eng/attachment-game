@@ -191,7 +191,6 @@ export const TARGET = {
 export const SIDE = { link: 'リンク側', arm: 'アーム側' };
 export const MARK = { done: '✓', leak: '漏れ', offset: (x, y) => 'ずれ　前後 ' + x + ' mm　上下 ' + y + ' mm' };
 
-export const HAND_NONE = '素手';
 export const HAND_LABEL = { waste: 'ウエス', brush: 'ワイヤブラシ', driver: 'ドライバー', shino: 'シノ', sethammer: '石頭', hammer: '大ハンマー', grease: 'グリス', cleaner: 'クリーナー', spanner: 'スパナ', monkey: 'モンキー' };
 
 // 間違い（止めて理由を見せる）
