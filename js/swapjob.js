@@ -25,7 +25,7 @@ const Q = along(0.5);
 const JOINT = { 1: along(0.8), 2: along(1.15) };
 const VALVE = { 1: along(1.5), 2: along(1.8) };
 const KEEP = { link: { x: 1.0, z: 0.55 }, arm: { x: 1.22, z: 0.78 } };
-const HAND_ORDER = ['waste', 'driver', 'shino', 'sethammer', 'hammer', 'grease', 'cleaner', 'spanner', 'monkey'];
+const HAND_ORDER = ['waste', 'brush', 'driver', 'shino', 'sethammer', 'hammer', 'grease', 'cleaner', 'spanner', 'monkey'];
 const HOSE_STEPS = ['clean', 'thread', 'hold', 'tighten', 'valves', 'leak'];
 const CAMS = {
   main: { pos: [1.0, 1.1, 2.1], look: [0.22, 0.7, 0] },
@@ -333,7 +333,7 @@ export function createSwapJob(env) {
   const queue = [];            // 重機の動きの並び：{ to, then }
   const idxOf = (id) => S.steps.findIndex((s) => s.id === id);
   const armIdx = idxOf('align:arm');
-  const group = () => (S.attached === 'old' ? 'remove' : S.step && S.step.id === 'leak' ? 'after' : 'install');
+  const group = () => (S.attached === 'old' ? 'remove' : S.step && ['recheck', 'leak'].includes(S.step.id) ? 'after' : 'install');
   const stand = () => (phase === 'readyA' ? STAND.a : phase === 'readyB' || phase === 'readyLeak' ? STAND.b : null);
   const nearStand = () => { const s = stand(); return !!s && Math.hypot(walker.pos.x - s.x, walker.pos.z - s.z) < STAND_REACH; };
   const hoeDist = () => Math.hypot(walker.pos.x - HOE.x, walker.pos.z - HOE.z);
@@ -366,17 +366,15 @@ export function createSwapJob(env) {
       if (S.pins[p] === 'in' || id === 'insert:' + p) { const out = (1 - S.pinPos[p]) * 0.6; g.rotation.set(0, 0, 0); g.position.set(c.x, c.y, install ? out : -out); }
       else if (S.kept[p] === 'stand') { g.rotation.set(-Math.PI / 2, 0, 0); g.position.set(KEEP[p].x, 0.27, KEEP[p].z); }
       else { g.rotation.set(0, Math.PI / 2, 0); g.position.set(0.75, 0.045, 0.95); }
-      // 抜け止めは、ロックボルトとナット。バケット：ボルトが通っていれば見せ、ナットは1個か2個（ダブル）。Zフォーク・ブレーカー：ピンが入ったらボルト、締めたらナット2個
+      // 抜け止めは、ロックボルトとナット。ボルトが通っていれば見せ、ナットは掛かっている数だけ（内側 → 外側）
       locks[p].visible = false;
       nuts[p].group.visible = S.locks[p];
-      const nutCount = S.clips[p] ? 2 : 1;
-      nuts[p].list.forEach((n, i) => { n.visible = i < nutCount; });
+      nuts[p].list.forEach((n, i) => { n.visible = i < S.nuts[p]; });
     }
     for (const b of bushes) b.visible = install && version === 'fork' && S.bushed;
-    // 突き棒：抜くときは、1発目を直接叩いたあとで当てる。付けるときは、アーム側の穴に通す仮の棒
-    rod.visible = S.barIn || (id.startsWith('drive:') && st.progress >= 1);
-    if (S.barIn) rod.position.set(A.x, A.y, 0.08);
-    else if (rod.visible) { const p = id.slice(6); rod.position.set(HOLE[p].x, HOLE[p].y, 0.26 - (1 - S.pinPos[p]) * 0.6 + 0.4); }
+    // 突き棒：抜くときは、1発目を直接叩いたあとで当てる
+    rod.visible = id.startsWith('drive:') && st.progress >= 1;
+    if (rod.visible) { const p = id.slice(6); rod.position.set(HOLE[p].x, HOLE[p].y, 0.26 - (1 - S.pinPos[p]) * 0.6 + 0.4); }
     // ゴム（Oリング）：外すバケットは、溝に入っている → ボスの上へ逃がす。付けるバケットは、置いてある → ボスの上に掛ける → 溝へ落とし込む
     const ringState = install ? S.rings : S.oldRing === 'seated' ? 'seated' : 'hung';
     for (const r of rings) {
@@ -416,10 +414,14 @@ export function createSwapJob(env) {
     return [VALVE[i].x + side * 0.34, VALVE[i].y + side * 0.03, 0.2];
   }
   const labelOf = (target) => {
-    if (S.step && S.step.id === 'bar' && target === 'pin:arm') return T.TARGET.bar;
-    if (target.startsWith('lock:') && S.step && kindOf(S.step) === 'hole') return T.TARGET['hole:' + target.slice(5)];
-    // 抜け止め：外すときは「リング → 抜け止めピン」、付けるときは「抜け止めピン → リング」
-    if (target.startsWith('lock:')) { const p = target.slice(5); if (S.attached === 'old' ? S.clips[p] : S.locks[p]) return T.TARGET['clip:' + p]; }
+    if (target.startsWith('lock:')) {
+      const p = target.slice(5);
+      if (S.step && kindOf(S.step) === 'hole') return T.TARGET['hole:' + p];
+      if (S.step && S.step.id === 'brush') return T.TARGET['thread:' + p];
+      // ロックボルト：外すときは「外側のナット → 内側のナット → ボルト」、付けるときは「ボルト → 内側のナット → 外側のナット」
+      if (S.attached === 'old') { if (S.nuts[p] === 2) return T.TARGET['nutOut:' + p]; if (S.nuts[p] === 1) return T.TARGET['nutIn:' + p]; }
+      else if (S.locks[p]) return T.TARGET[(S.nuts[p] === 0 ? 'nutIn:' : 'nutOut:') + p];
+    }
     return T.TARGET[target] || T.TARGET[target.split(':')[0]];
   };
   // いまの段で、札を出す物。[名前, 済んだか]
@@ -440,10 +442,9 @@ export function createSwapJob(env) {
       return out;
     }
     for (const p of ['arm', 'link']) {
-      if (S.pins[p] !== 'in') { if (!(p === 'arm' && S.barIn)) out.push(['pin:' + p, false]); }
+      if (S.pins[p] !== 'in') out.push(['pin:' + p, false]);
       else if (!S.locks[p] || !S.clips[p]) out.push(['lock:' + p, false]);
     }
-    if (k === 'seat' || (version === 'bucket' && S.rings === 'hung' && S.pins.arm === 'in')) out.push(['ring', false]);
     return out;
   }
 
@@ -454,13 +455,13 @@ export function createSwapJob(env) {
     const st = S.step;
     if (!st) return;
     const hand = env.hand();
-    if ((kindOf(st) === 'drive' || kindOf(st) === 'bar') && target === st.target && env.lack('rod')) return;
-    // ダブルナットは、モンキーレンチとスパナの2丁で回す
-    if (['unlock', 'lock', 'nuts'].includes(kindOf(st)) && st.tool === 'monkey' && env.hasTool('monkey') && env.lack('wrench2')) return;
+    if (kindOf(st) === 'drive' && target === st.target && env.lack('rod')) return;
+    // ダブルナットは、スパナ2丁で回す（内側を押さえて、外側を回す）。モンキーを手に持っていても、押さえるスパナが要る
+    if (st.tool === 'nut' && target === st.target && env.lack('wrench2')) return;
     const r = S.tap(target, hand);
     if (r.mistake) { await env.wrong(r.mistake); return; }
     if (r.need) {
-      const action = { hammer: 'drive', driver: 'unlock', grease: 'grease', cleaner: 'clean', spanner: 'hose', monkey: 'nut', waste: 'wipe' }[r.need];
+      const action = { hammer: 'drive', driver: 'unlock', grease: 'grease', cleaner: 'clean', spanner: 'hose', nut: 'nut', brush: 'brush', waste: 'wipe' }[r.need];
       if (!hasAny(USES[r.need])) { env.lack(action); return; }
       ui.toast(T.needHand(T.HAND_LABEL[USES[r.need].find((id) => env.hasTool(id))]));
       return;
@@ -505,7 +506,7 @@ export function createSwapJob(env) {
       const w = job.walkKey();
       return w ? { walk: w } : { step: 'stop' };
     },
-    key: () => phase + '|' + S.index + '|' + nearStand() + '|' + (phase === 'working' && hoeDist() < SIGNAL_RANGE) + '|' + size + '|' + lock + '|' + leakSeen + '|' + S.rings + '|' + S.leaking + '|' + peer + '|' + S.clips.link + S.clips.arm + S.locks.link + S.locks.arm + S.oldRing + S.barIn + S.holes.link + S.holes.arm + S.bushed + S.coated.link + S.coated.arm,
+    key: () => phase + '|' + S.index + '|' + nearStand() + '|' + (phase === 'working' && hoeDist() < SIGNAL_RANGE) + '|' + size + '|' + lock + '|' + leakSeen + '|' + S.rings + '|' + S.leaking + '|' + peer + '|' + S.clips.link + S.clips.arm + S.locks.link + S.locks.arm + S.oldRing + S.nuts.link + S.nuts.arm + S.holes.link + S.holes.arm + S.bushed + S.coated.link + S.coated.arm,
 
     walkButtons() {
       if (lock) return [];
@@ -522,7 +523,7 @@ export function createSwapJob(env) {
       if (st.kind === 'align') return peer ? [{ event: 'j:probe:finger', label: T.BUTTON.probeFinger }, { event: 'j:probe:shino', label: T.BUTTON.probeShino }, { event: 'j:peer', label: T.BUTTON.peerOff }] : [{ event: 'j:peer', label: T.BUTTON.peer, kind: 'signal' }, { event: 'j:proceed', label: T.BUTTON.insertPin }];
       if (st.id === 'lift') return [{ event: 'j:lift', label: T.BUTTON.liftSig, kind: 'signal' }];
       if (st.id === 'test') return [{ event: 'j:test', label: T.BUTTON.testSig, kind: 'signal' }];
-      if (st.kind === 'leak') return [{ event: 'j:check', label: T.BUTTON.leakCheck }, { event: 'j:finish', label: T.BUTTON.leakDone, kind: 'signal' }];
+      if (st.kind === 'leak') return [{ event: 'j:check', label: T.BUTTON.leakCheck }, { event: 'j:touch', label: T.BUTTON.leakTouch }, { event: 'j:finish', label: T.BUTTON.leakDone, kind: 'signal' }];
       return [];
     },
     // 左に並べる、合図のボタン
@@ -585,7 +586,11 @@ export function createSwapJob(env) {
         env.refresh();
         if (st.id === 'role') await reply('partner', T.SPEECH.roleOk, 300);
         if (st.id === 'setDown') await reply('hoe', T.SPEECH.setDownOk, 400);
-        if (st.id === 'lever') await reply('hoe', T.SPEECH.leverOk, 400);
+        if (st.id === 'lever' || st.id === 'lockAgain') await reply('hoe', T.SPEECH.leverOk, 400);
+        if (st.id === 'tell') { ui.bubble('player', T.SPEECH.tellAsk); await reply('hoe', T.SPEECH.tellOk, 900); }
+        if (st.id === 'where') await reply('partner', T.SPEECH.whereOk, 300);
+        // 動かしてもらったあとの確かめ：バケット版は、これで終わり
+        if (S.done) { phase = 'done'; sound.play('ack'); env.exitView(); }
         if (st.id === 'relief') { ui.bubble('player', T.SPEECH.reliefAsk); sound.play('whistle'); await reply('hoe', T.SPEECH.reliefOk, 900); }
         if (st.id === 'face' && id === 'ask') {
           ui.bubble('player', T.SPEECH.askFace);
@@ -619,6 +624,8 @@ export function createSwapJob(env) {
         if (r.mistake) { await env.wrong(r.mistake); return; }
         if (r.note) { env.note(r.note); return; }
         if (r.ok) { sound.play('click'); env.refresh(); }
+        // 力を抜いてもらったあと：オペは、もう一度エンジンを止めてロックをかける
+        if (r.ok && st.kind === 'free') await reply('hoe', T.SPEECH.freeOk, 300);
         return;
       }
       if (event === 'j:probe:finger') { if (S.probe('finger').bad) env.badEnd('finger'); return; }
@@ -660,8 +667,13 @@ export function createSwapJob(env) {
         env.refresh();
         return;
       }
+      if (event === 'j:touch') {
+        const r = S.check('hand');
+        if (r.mistake) await env.wrong(r.mistake);
+        return;
+      }
       if (event === 'j:check') {
-        const r = S.check();
+        const r = S.check('eye');
         if (!r.ok) return;
         leakSeen = true; sound.play('click');
         if (r.leak) ui.toast(T.leakFound(r.leak)); else env.note('leakNone');

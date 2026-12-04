@@ -19,10 +19,11 @@ const NEEDS = {
   probe: ['shino', 'driver'],
   grease: ['grease'],
   clean: ['cleaner'],
-  nut: ['monkey'],
+  nut: ['spanner', 'monkey'],   // ロックボルトのナット：スパナ（2丁）が基本。モンキーでも回せる
   hose: ['spanner'],
   wipe: ['waste'],
-  wrench2: ['spanner'],      // ダブルナット：モンキーレンチと、もう1丁
+  brush: ['brush'],          // ロックボルトのねじを掃除する
+  wrench2: ['spanner'],      // ダブルナット：内側を押さえるもう1丁（スパナ2丁の組）
 };
 
 // ctx：has(id)＝その道具を持っているか、jobDone()＝交換の手順が最後まで済んだか

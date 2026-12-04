@@ -5,7 +5,7 @@ export const RANKS = ['S', 'A', 'B', 'C', 'D', 'E'];
 export const MISTAKE_SECONDS = 10;  // 間違い1回につき足す秒数
 export const EXTRA_SECONDS = 5;     // 要らない道具1つにつき足す秒数
 // 版ごとの時間の基準 [満点までの秒数, 0点になる秒数]（仮。実際に遊んだ時間を聞いてから直す）
-export const TIME_BY_JOB = { bucket: [390, 840], fork: [510, 1020], breaker: [570, 1110] };
+export const TIME_BY_JOB = { bucket: [450, 900], fork: [570, 1080], breaker: [630, 1170] };
 const FINISH_MAX = 60;              // 出来の点（満点）
 const TIME_MAX = 40;                // 時間の点（満点）
 

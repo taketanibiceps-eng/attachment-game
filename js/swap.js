@@ -2,9 +2,10 @@
 // 版：'bucket'（バケットを外して、別のバケットを付ける）／'fork'（バケットを外して、Zフォークを付ける）／'breaker'（バケットを外して、油圧ブレーカーを付ける）
 // ブレーカー版の、ブレーカーだけの所（高圧側と戻り側・配管の切り替え・チゼルのグリス・空打ち）は、勉強会には無く、一般的な取り扱いに合わせた。
 // 手順は、2026-04-18 のアタッチメント交換勉強会の内容に合わせてある。
-// 外し方・付け方は、バケット交換の解説動画（ロックボルト＋ダブルナットの機械）の手順に合わせた。Zフォーク・ブレーカーも、同じ骨組みで付ける：
-//   外す：ロックボルト（ナット → ボルト）を2か所 → リンク側のピン → アーム側のピン → リンクを逃がす
-//   付ける：アームを入れて仮の棒を通す → リンク側を合わせてピン（手で入れる）→ ロックボルト → 棒を抜いてアーム側
+// 外し方・付け方は、2026-12-04 に受け取った作業手順（ロックボルト＋ダブルナットの機械）に合わせた。Zフォーク・ブレーカーも、同じ骨組みで付ける：
+//   外す：エンジン停止とロック → オペに伝える → 掃除 → ロックボルト（外側のナット → 内側のナット → ボルト）を2か所 → リンク側のピン → アーム側のピン → リンクを逃がす
+//   付ける：アーム側を合わせてピン（手で入れる）→ リンク側を合わせてピン → エンジン停止とロック → ロックボルト（ボルト → 内側のナット → 外側のナット）を2か所 → 確かめる
+//   （2026-12-02 の解説動画に合わせた「アームに仮の棒 → リンク側 → アーム側」は、やめた）
 
 export const VERSIONS = ['bucket', 'fork', 'breaker'];
 export const TOL = 3;            // 穴が合っているとみなす、ずれ（mm）
@@ -15,9 +16,10 @@ export const INSERT_PUSH = 3;    // ピンを、手で押し込む回数（穴�
 const EXTRA_SIGNAL = 0.02;       // 余計な合図1回につき、出来から引く割合
 const EXTRA_MAX = 0.3;
 
-export const SWAP_MISTAKES = ['twoSignal', 'pressure', 'gripRod', 'pinDirty', 'pinOrder', 'forcePin', 'wrongPin', 'pinSide', 'upsideDown', 'singleNut', 'nutDeep', 'twist', 'noLeakCheck', 'hoseCross', 'modeWrong', 'chiselGrease', 'blankFire', 'pressDown', 'floating', 'noLeverLock', 'aimEdge', 'pinDrop', 'pinchHand', 'ringNoCheck'];
+export const SWAP_MISTAKES = ['twoSignal', 'pressure', 'gripRod', 'pinDirty', 'pinOrder', 'forcePin', 'wrongPin', 'pinSide', 'upsideDown', 'singleNut', 'nutDeep', 'twist', 'noLeakCheck', 'hoseCross', 'modeWrong', 'chiselGrease', 'blankFire', 'pressDown', 'floating', 'noLeverLock', 'aimEdge', 'pinDrop', 'pinchHand', 'ringNoCheck',
+  'noTell', 'gapNoLook', 'nutOrder', 'boltLost', 'pinFront', 'nutNoCheck', 'noRecheck', 'leakTouch'];
 // 不安全行動（けがにつながる行い）
-export const SWAP_UNSAFE = ['pressure', 'gripRod', 'forcePin', 'singleNut', 'floating', 'noLeverLock', 'pinDrop', 'pinchHand'];
+export const SWAP_UNSAFE = ['pressure', 'gripRod', 'forcePin', 'singleNut', 'floating', 'noLeverLock', 'pinDrop', 'pinchHand', 'noTell', 'pinFront', 'leakTouch'];
 export const SWAP_BAD = ['finger'];   // ピン穴に指を入れた：労災事故で終わり
 
 // その作業に使える道具（手に持つ物）
@@ -27,16 +29,15 @@ export const USES = {
   shino: ['shino', 'driver'],
   grease: ['grease'],
   cleaner: ['cleaner'],
-  spanner: ['spanner'],      // 油圧ホースの口（36・41）
-  monkey: ['monkey'],        // ボルト・ナット（ダブルナット）
+  spanner: ['spanner'],      // 油圧ホースの口（36・41）。モンキーは使わない
+  nut: ['spanner', 'monkey'],   // ロックボルトのナット（ダブルナット）。スパナ2丁（メガネレンチ）が基本。モンキーでも回せる
+  brush: ['brush'],          // ロックボルトのねじを掃除する（ワイヤブラシ）
   waste: ['waste'],          // ピンまわりの泥を拭く
 };
 
 const XS = [20, -25, 35, -15, 40, -30, 10, -45, 25];
 const YS = [-15, 30, -35, 20, -10, 40, -25, 15, -40];
 const LS = [25, -20, -35, 15, 30, -10, 40, -25, 20];
-const RX = [5, -10, 10, -5];     // 仮の棒を抜いたあとの、アーム側の少しのずれ
-const RY = [-5, 5, -10, 10];
 
 // 種（seed）ごとの出題
 //   load：ピンにかかっている力（＋＝押さえ込んでいる → 上げてもらう、－＝吊られている → 下げてもらう）
@@ -46,8 +47,8 @@ export function plan(seed) {
   const n = Math.max(1, Math.floor(seed) || 1);
   const i = (n - 1) % 9;
   return {
-    load: { link: [1, -1, 2, -2][(n - 1) % 4], arm: n % 2 ? -1 : 1, bar: n % 2 ? 1 : -1 },
-    off: { arm: { x: XS[i], y: YS[i] }, link: { x: LS[i] }, re: { x: RX[(n - 1) % 4], y: RY[(n - 1) % 4] } },
+    load: { link: [1, -1, 2, -2][(n - 1) % 4], arm: n % 2 ? -1 : 1 },
+    off: { arm: { x: XS[i], y: YS[i] }, link: { x: LS[i] } },
     flipped: n % 3 === 0,
     nutMissing: n % 2 === 0,
     leak: n % 3,
@@ -71,18 +72,25 @@ function buildSteps(version, p) {
   const remove = [
     { id: 'stop', kind: 'do' },
     choice('role', [opt('one', true), opt('two', false, 'twoSignal')]),
-    // 外す前の段取り：バケットの置き方 → 操作のロック → ピンまわりの掃除 → ゴムを逃がす
+    // 機体の固定：バケットの置き方 → エンジン停止とロック → 「抜け止めを外す」と伝える
     choice('setDown', [opt('press', false, 'pressDown'), opt('light', true), opt('float', false, 'floating')]),
     choice('lever', [opt('lock', true), opt('go', false, 'noLeverLock')]),
+    choice('tell', [opt('tell', true), opt('silent', false, 'noTell')]),
+    // 掃除：ピンまわりの泥 → ゴムを逃がす → ロックボルトのねじ（ワイヤブラシ）→ ナットとボスのすきまを見ておく
     multi('wipe', ['pin:link', 'pin:arm'], 'waste'),
     tapStep('ringOff', 'ring', null),
-    // ロックボルトを、2か所とも外す（ダブルナット → ボルト。モンキーとスパナ）
-    tapStep('unlock:link', 'lock:link', 'monkey', 2),
-    tapStep('unlock:arm', 'lock:arm', 'monkey', 2),
-    // リンク側のピン：力を抜く → 突き棒の持ち方・当て方 → 叩く（1発目は直接、あとは突き棒）→ 最後は手で受ける → 置く
+    multi('brush', ['lock:link', 'lock:arm'], 'brush'),
+    choice('gap', [opt('look', true), opt('skip', false, 'gapNoLook')]),
+    // ロックボルトを、2か所とも外す（外側のナット → 内側のナット → ボルト。スパナ2丁）。外した物は容器に入れて点検
+    choice('loosen', [opt('outer', true), opt('inner', false, 'nutOrder')]),
+    tapStep('unlock:link', 'lock:link', 'nut', 3),
+    tapStep('unlock:arm', 'lock:arm', 'nut', 3),
+    choice('boltKeep', [opt('tray', true), opt('ground', false, 'boltLost')]),
+    // リンク側のピン：力を抜く → 突き棒の持ち方・当て方 → 抜ける側の正面を空ける → 叩く（1発目は直接、あとは突き棒）→ 最後は手で受ける → 置く
     { id: 'free:link', kind: 'free', pin: 'link' },
     choice('grip', [opt('front', false, 'gripRod'), opt('back', true)]),
     choice('aim', [opt('center', true), opt('edge', false, 'aimEdge')]),
+    choice('where', [opt('clear', true), opt('go', false, 'pinFront')]),
     tapStep('drive:link', 'pin:link', 'hammer', DRIVE_HITS, { trap: { 'pin:arm': 'pinOrder' } }),
     choice('catch', [opt('drop', false, 'pinDrop'), opt('hold', true)]),
     choice('keep', [opt('stand', true), opt('roll', false, 'pinDirty')]),
@@ -93,37 +101,39 @@ function buildSteps(version, p) {
     choice('relief', [opt('hands', false, 'pinchHand'), opt('clear', true)]),
     { id: 'lift', kind: 'do' },
   ];
-  // 付ける骨組み（3つの版とも同じ）：アームを入れて仮の棒（突き棒）を通す → リンク側のピン → 棒を抜いてアーム側のピン。ピンは手で入れる
-  //   ring：ゴムパッキンを掛ける段を入れる（バケット）／side：ピンを入れる側を選ぶ（バケット）／nut：ナットの数と位置を選ぶ（Zフォーク・ブレーカー）
+  // 付ける骨組み（3つの版とも同じ）：アーム側のピン → リンク側のピン（バケットシリンダーで合わせる）→ エンジン停止とロック → ロックボルト2か所。ピンは手で入れる
+  //   ring：ゴムパッキンを見て、掛ける段を入れる（バケット）／side：ピンを入れる側を選ぶ（バケット）／nut：ナットの数を選ぶ（Zフォーク・ブレーカー）
   const pins = ({ ring = false, side = false, nut = false } = {}) => [
     multi('coat', ['pin:arm', 'pin:link'], 'grease'),    // ピンにグリスを塗ってから入れる
-    { id: 'align:arm', kind: 'align', pin: 'arm', axes: ['x', 'y'], probed: false },
-    tapStep('bar', 'pin:arm', null),
-    { id: 'align:link', kind: 'align', pin: 'link', axes: ['x'], probed: false },
-    ...(ring ? [tapStep('ringOn', 'ring', null)] : []),
-    choice('pick', [opt('link', true), opt('arm', false, 'wrongPin')]),
-    ...(side ? [choice('side', [opt('left', true), opt('right', false, 'pinSide')])] : []),
-    tapStep('insert:link', 'pin:link', null, INSERT_PUSH),
-    tapStep('hole:link', 'lock:link', 'driver'),
-    ...(nut ? [
-      choice('nutCount', p.nutMissing ? [opt('tight1', false, 'singleNut'), opt('tell', true)] : [opt('single', false, 'singleNut'), opt('double', true)]),
-      choice('nutPos', [opt('flush', true), opt('deep', false, 'nutDeep')]),
+    ...(ring ? [
+      choice('ringCheck', [opt('skip', false, 'ringNoCheck'), opt('look', true)]),   // ゴムパッキンに、傷・切れが無いかを見る
+      tapStep('ringOn', 'ring', null),                                             // アームを合わせる前に、ボスの上に掛けておく
     ] : []),
-    tapStep('lock:link', 'lock:link', 'monkey', 2),
-    // アーム側：仮の棒にかかった力を抜いて、棒を抜く → 穴を合わせ直す → ピン → ロックボルト
-    { id: 'free:bar', kind: 'free', pin: 'bar' },
-    { id: 'realign:arm', kind: 'align', pin: 'arm', axes: ['x', 'y'], probed: false, again: true },
+    { id: 'align:arm', kind: 'align', pin: 'arm', axes: ['x', 'y'], probed: false },
+    choice('pick', [opt('arm', true), opt('link', false, 'wrongPin')]),
+    ...(side ? [choice('side', [opt('left', true), opt('right', false, 'pinSide')])] : []),
     tapStep('insert:arm', 'pin:arm', null, INSERT_PUSH),
+    { id: 'align:link', kind: 'align', pin: 'link', axes: ['x'], probed: false },
+    tapStep('insert:link', 'pin:link', null, INSERT_PUSH),
+    // ロックボルト：手を出す前に、もう一度エンジン停止とロック → 穴を合わせる → ボルト → 内側のナット（すきまを残す）→ 外側のナット
+    choice('lockAgain', [opt('stop', true), opt('go', false, 'noLeverLock')]),
     tapStep('hole:arm', 'lock:arm', 'driver'),
-    tapStep('lock:arm', 'lock:arm', 'monkey', 2),
+    ...(nut ? [choice('nutCount', p.nutMissing ? [opt('tight1', false, 'singleNut'), opt('tell', true)] : [opt('single', false, 'singleNut'), opt('double', true)])] : []),
+    choice('nutPos', [opt('flush', true), opt('deep', false, 'nutDeep')]),
+    tapStep('lock:arm', 'lock:arm', 'nut', 3),
+    tapStep('hole:link', 'lock:link', 'driver'),
+    tapStep('lock:link', 'lock:link', 'nut', 3),
+    choice('nutFeel', [opt('check', true), opt('skip', false, 'nutNoCheck')]),   // 手で回らないこと・すきまを確かめる
   ];
+  // 動かしてもらったあと、ロックボルトとナットをもう一度見る
+  const recheck = choice('recheck', [opt('look', true), opt('done', false, 'noRecheck')]);
   if (version === 'bucket') {
     return [...remove,
-      choice('ringCheck', [opt('skip', false, 'ringNoCheck'), opt('look', true)]),   // ゴムパッキンに、傷・切れが無いかを見る
       ...pins({ ring: true, side: true }),
       tapStep('seat', 'ring', null),
       multi('grease', NIPPLES, 'grease'),
       { id: 'test', kind: 'do' },
+      recheck,
     ];
   }
   // 油圧ホース2本。between：口を掃除したあと、つなぐ前に入れる段
@@ -135,7 +145,7 @@ function buildSteps(version, p) {
     multi('tighten', ['joint:1', 'joint:2'], 'spanner'),
     multi('valves', ['valve:1', 'valve:2'], null),
   ];
-  const tail = [{ id: 'test', kind: 'do' }, { id: 'leak', kind: 'leak', checked: false }];
+  const tail = [{ id: 'test', kind: 'do' }, recheck, { id: 'leak', kind: 'leak', checked: false }];
   if (version === 'fork') {
     return [...remove,
       choice('face', [opt('asIs', !p.flipped, 'upsideDown'), opt('ask', true)]),
@@ -172,14 +182,14 @@ export function createSwap(seed, version = 'bucket') {
     pinPos: { link: 1, arm: 1 },             // 1＝奥まで入っている、0＝抜けた
     locks: { link: true, arm: true },        // ロックボルトが通っているか
     clips: { link: true, arm: true },        // ロックボルトのナットが、2個（ダブル）掛かっているか
+    nuts: { link: 2, arm: 2 },               // ロックボルトに掛かっているナットの数（2＝外側と内側、1＝内側だけ、0＝無し）
     holes: { link: false, arm: false },      // 付けるとき：ドライバーを差して、ロックボルトの穴を合わせたか
-    barIn: false,                            // 付けるとき：アーム側の穴に、仮の棒（突き棒）が通っているか
     wiped: { link: false, arm: false },      // 外す前に、ピンまわりの泥を拭いたか
+    brushed: { link: false, arm: false },    // 外す前に、ロックボルトのねじをワイヤブラシで掃除したか
     oldRing: 'seated',                       // 外すバケットのゴム（Oリング）：'seated'｜'off'（ボスの上へ逃がした）
     relieved: false,                         // リンク側を抜いたあと、リンクを逃がしてもらったか
     kept: { link: null, arm: null },         // 抜いたピンの置き方
     rings: 'none',                           // 付けるバケットのゴム（Oリング）：'none'｜'hung'（ボスの上に掛けた）｜'seated'（落とし込んだ）
-    nuts: { link: 0, arm: 0 },
     hoses: { 1: { clean: false, thread: false, tight: false }, 2: { clean: false, thread: false, tight: false } },
     valves: { 1: false, 2: false },
     greased: new Set(),
@@ -196,7 +206,7 @@ export function createSwap(seed, version = 'bucket') {
     do(id) {
       const st = S.step;
       if (!st || st.kind !== 'do' || st.id !== id) return no();
-      if (id === 'lift') { S.attached = 'none'; S.locks = { link: false, arm: false }; S.clips = { link: false, arm: false }; S.holes = { link: false, arm: false }; S.barIn = false; S.rings = 'none'; }
+      if (id === 'lift') { S.attached = 'none'; S.locks = { link: false, arm: false }; S.clips = { link: false, arm: false }; S.nuts = { link: 0, arm: 0 }; S.holes = { link: false, arm: false }; S.rings = 'none'; }
       if (id === 'test' && version !== 'bucket') S.leaking = p.leak;
       return next();
     },
@@ -251,7 +261,6 @@ export function createSwap(seed, version = 'bucket') {
       if (!st) return no();
       if (st.kind === 'free') {
         if (S.load !== 0) return mistake('pressure');
-        if (st.pin === 'bar') S.barIn = false;          // 仮の棒を抜いた
         return next();
       }
       if (st.kind !== 'align') return no();
@@ -287,18 +296,21 @@ export function createSwap(seed, version = 'bucket') {
       }
       st.progress += 1;
       const [what, pin] = st.id.split(':');
-      if (what === 'unlock' && st.progress === 1) S.clips[pin] = false;      // 先に、ダブルナットを外す（次にボルトを抜く）
-      if (what === 'lock' && st.progress === 1) S.locks[pin] = true;         // ロックボルトを通して、ナットを1個（次に、もう1個でダブル）
+      // 外す：外側のナット → 内側のナット →（3回目で）ボルト。付ける：ボルト → 内側のナット →（3回目で）外側のナット
+      if (what === 'unlock' && st.progress <= 2) { S.nuts[pin] = 2 - st.progress; S.clips[pin] = false; }
+      if (what === 'lock' && st.progress === 1) S.locks[pin] = true;
+      if (what === 'lock' && st.progress === 2) S.nuts[pin] = 1;
       if (what === 'drive') S.pinPos[pin] = 1 - st.progress / st.count;
       if (what === 'insert') S.pinPos[pin] = st.progress / st.count;
       if (st.progress < st.count) return { ok: true };
       effect(st, target);
       return next();
     },
-    // 動かしてもらったあと、ホースの口の油の漏れを確かめる
-    check() {
+    // 動かしてもらったあと、ホースの口の油の漏れを確かめる。how：'eye'（目で見る）｜'hand'（手でさわる。高い圧の油で、けがをする）
+    check(how = 'eye') {
       const st = S.step;
       if (!st || st.kind !== 'leak') return no();
+      if (how === 'hand') return mistake('leakTouch');
       st.checked = true;
       return { ok: true, leak: S.leaking };
     },
@@ -314,7 +326,7 @@ export function createSwap(seed, version = 'bucket') {
       let min = 0;
       for (const st of steps) {
         if (st.kind === 'free') min += Math.abs(p.load[st.pin]);
-        if (st.kind === 'align') min += st.again ? minSignals(p.off.re.x) + minSignals(p.off.re.y) : st.pin === 'arm' ? minSignals(p.off.arm.x) + minSignals(p.off.arm.y) : minSignals(p.off.link.x);
+        if (st.kind === 'align') min += st.pin === 'arm' ? minSignals(p.off.arm.x) + minSignals(p.off.arm.y) : minSignals(p.off.link.x);
       }
       const extra = Math.max(0, S.signals - min);
       return { signals: S.signals, minSignals: min, leftover: Math.min(EXTRA_MAX, extra * EXTRA_SIGNAL) };
@@ -327,10 +339,10 @@ export function createSwap(seed, version = 'bucket') {
     if (what === 'unlock') S.locks[pin] = false;
     else if (what === 'drive') { S.pins[pin] = 'out'; S.pinPos[pin] = 0; }
     else if (what === 'insert') { S.pins[pin] = 'in'; S.pinPos[pin] = 1; if (S.pins.link === 'in' && S.pins.arm === 'in') S.attached = 'new'; }
-    else if (what === 'bar') S.barIn = true;
     else if (what === 'hole') S.holes[pin] = true;
     else if (what === 'lock') { S.locks[pin] = true; S.clips[pin] = true; S.nuts[pin] = 2; }
     else if (what === 'wipe') S.wiped[target.slice(4)] = true;
+    else if (what === 'brush') S.brushed[target.slice(5)] = true;
     else if (what === 'ringOff') S.oldRing = 'off';
     else if (what === 'ringOn') S.rings = 'hung';
     else if (what === 'coat') S.coated[target.slice(4)] = true;
@@ -348,7 +360,7 @@ export function createSwap(seed, version = 'bucket') {
     const st = S.step;
     if (!st) return;
     if (st.kind === 'free') S.load = p.load[st.pin];
-    if (st.kind === 'align') S.off = st.again ? { ...p.off.re } : st.pin === 'arm' ? { ...p.off.arm } : { x: p.off.link.x, y: 0 };
+    if (st.kind === 'align') S.off = st.pin === 'arm' ? { ...p.off.arm } : { x: p.off.link.x, y: 0 };
   }
   function next() { S.index += 1; enter(); return { ok: true, next: true }; }
   return S;

@@ -7,22 +7,23 @@ export const TOOLS = [
   { id: 'tsukibo', name: '突き棒' },
   { id: 'grease', name: 'グリスガン' },
   { id: 'cleaner', name: 'ブレーキクリーナー' },
-  { id: 'spanner', name: 'スパナ' },
+  { id: 'spanner', name: 'スパナ（2丁）' },
   { id: 'monkey', name: 'モンキーレンチ' },
+  { id: 'brush', name: 'ワイヤブラシ' },
   { id: 'bar', name: 'バール' },
   { id: 'kakeya', name: '掛矢' },
   { id: 'kensaki', name: '剣先スコップ' },
 ];
 
 export const JOB_TOOLS = {
+  // ロックボルトのダブルナットは、スパナ2丁（メガネレンチ）で回す：内側を押さえて、外側を回す。ねじは、先にワイヤブラシで掃除する。
+  // モンキーレンチは、角をなめやすいので「あってもよい」（持って行っても減点しない。2026-12-04 に決めた）
   // バケット → バケット
-  // ロックボルトのダブルナットは、モンキーレンチとスパナの2丁で回す
-  bucket: { need: ['sethammer', 'tsukibo', 'grease', 'spanner', 'monkey'], ok: ['hammer', 'cleaner'], forbidden: [] },
-  // バケット → Zフォーク（ナットと油圧ホースがある）
-  // ナットはモンキーレンチで、ホースの口はスパナで締める（モンキーが無いと、ナットは回せない）
-  fork: { need: ['sethammer', 'tsukibo', 'grease', 'cleaner', 'spanner', 'monkey'], ok: ['hammer'], forbidden: [] },
+  bucket: { need: ['sethammer', 'tsukibo', 'grease', 'spanner', 'brush'], ok: ['hammer', 'cleaner', 'monkey'], forbidden: [] },
+  // バケット → Zフォーク（油圧ホースがある。口はブレーキクリーナーで掃除し、スパナで締める）
+  fork: { need: ['sethammer', 'tsukibo', 'grease', 'cleaner', 'spanner', 'brush'], ok: ['hammer', 'monkey'], forbidden: [] },
   // バケット → 油圧ブレーカー（Zフォークと同じ道具）
-  breaker: { need: ['sethammer', 'tsukibo', 'grease', 'cleaner', 'spanner', 'monkey'], ok: ['hammer'], forbidden: [] },
+  breaker: { need: ['sethammer', 'tsukibo', 'grease', 'cleaner', 'spanner', 'brush'], ok: ['hammer', 'monkey'], forbidden: [] },
 };
 
 export const EXTRA_SECONDS = 5;   // 要らない道具1つにつき足す時間

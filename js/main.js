@@ -81,6 +81,13 @@ function extraTools() {
     add(g, new THREE.BoxGeometry(0.016, 0.045, 0.014), steel, -0.022, 0.262, 0); add(g, new THREE.BoxGeometry(0.016, 0.035, 0.014), steel, 0.022, 0.255, 0);
     out.set('monkey', g);
   }
+  { // ワイヤブラシ（木の柄に、鋼の毛）
+    const g = new THREE.Group();
+    add(g, new THREE.BoxGeometry(0.03, 0.26, 0.016), wood, 0, 0.13, 0);
+    add(g, new THREE.BoxGeometry(0.016, 0.1, 0.018), steel, 0.022, 0.2, 0);
+    for (const y of [0.16, 0.185, 0.21, 0.235]) add(g, new THREE.BoxGeometry(0.02, 0.012, 0.02), dark, 0.036, y, 0);
+    out.set('brush', g);
+  }
   { // シノ
     const g = new THREE.Group();
     add(g, new THREE.CylinderGeometry(0.009, 0.003, 0.2, 8), steel, 0, 0.1, 0);
@@ -104,7 +111,7 @@ function stockStore(toolMap, s) {
   ['hammer', 'kakeya', 'bar', 'kensaki', 'tsukibo'].forEach((id, i) => put(id, s.x0 + 0.4 + i * 0.4, id === 'kakeya' ? 0.09 : 0.03, s.z1 - 1.15, 0.16, Math.PI));
   const sx = s.x0 + 3.0; const sz = s.z1 - 0.5;
   put('sethammer', sx + 0.2, 0.58, sz); put('grease', sx + 0.8, 0.58, sz); put('cleaner', sx + 1.4, 0.58, sz);
-  put('spanner', sx + 0.3, 1.13, sz); put('monkey', sx + 1.1, 1.13, sz);
+  put('spanner', sx + 0.3, 1.13, sz); put('monkey', sx + 1.0, 1.13, sz); put('brush', sx + 1.5, 1.13, sz);
   return g;
 }
 
