@@ -76,9 +76,8 @@ function buildSteps(version, p) {
     choice('setDown', [opt('press', false, 'pressDown'), opt('light', true), opt('float', false, 'floating')]),
     choice('lever', [opt('lock', true), opt('go', false, 'noLeverLock')]),
     choice('tell', [opt('tell', true), opt('silent', false, 'noTell')]),
-    // 掃除：ピンまわりの泥 → ゴムを逃がす → ロックボルトのねじ（ワイヤブラシ）→ ナットとボスのすきまを見ておく
+    // 掃除：ピンまわりの泥 → ロックボルトのねじ（ワイヤブラシ）→ ナットとボスのすきまを見ておく
     multi('wipe', ['pin:link', 'pin:arm'], 'waste'),
-    tapStep('ringOff', 'ring', null),
     multi('brush', ['lock:link', 'lock:arm'], 'brush'),
     choice('gap', [opt('look', true), opt('skip', false, 'gapNoLook')]),
     // ロックボルトを、2か所とも外す（外側のナット → 内側のナット → ボルト。スパナ2丁）。外した物は容器に入れて点検
@@ -100,6 +99,8 @@ function buildSteps(version, p) {
     // 2本とも抜けたら、バケットシリンダーを縮めてリンクを逃がしてもらう
     choice('relief', [opt('hands', false, 'pinchHand'), opt('clear', true)]),
     { id: 'lift', kind: 'do' },
+    // ゴムパッキンは、アームとバケットの間にある。ピンが2本とも抜けて、アームが上がってからでないと外せない
+    tapStep('ringOff', 'ring', null),
   ];
   // 付ける骨組み（3つの版とも同じ）：アーム側のピン → リンク側のピン（バケットシリンダーで合わせる）→ エンジン停止とロック → ロックボルト2か所。ピンは手で入れる
   //   ring：ゴムパッキンを見て、掛ける段を入れる（バケット）／side：ピンを入れる側を選ぶ（バケット）／nut：ナットの数を選ぶ（Zフォーク・ブレーカー）
@@ -186,7 +187,7 @@ export function createSwap(seed, version = 'bucket') {
     holes: { link: false, arm: false },      // 付けるとき：ドライバーを差して、ロックボルトの穴を合わせたか
     wiped: { link: false, arm: false },      // 外す前に、ピンまわりの泥を拭いたか
     brushed: { link: false, arm: false },    // 外す前に、ロックボルトのねじをワイヤブラシで掃除したか
-    oldRing: 'seated',                       // 外すバケットのゴム（Oリング）：'seated'｜'off'（ボスの上へ逃がした）
+    oldRing: 'seated',                       // 外すバケットのゴム（Oリング）：'seated'（アームとバケットの間）｜'off'（アームが上がったあとで、外した）
     relieved: false,                         // リンク側を抜いたあと、リンクを逃がしてもらったか
     kept: { link: null, arm: null },         // 抜いたピンの置き方
     rings: 'none',                           // 付けるバケットのゴム（Oリング）：'none'｜'hung'（ボスの上に掛けた）｜'seated'（落とし込んだ）

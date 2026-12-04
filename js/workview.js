@@ -28,7 +28,7 @@ export function actionOf(step, target) {
   return { kind, ms, hit, target };
 }
 
-// その段で見る所。戻り：{ targets: [押す所の名前…], view: 'front'｜'side' }。全体を見る段は null
+// その段で見る所。戻り：{ targets: [押す所の名前…], view: 'front'｜'side'｜'top' }。全体を見る段は null
 const LOCKS = ['lock:link', 'lock:arm'];
 const JOINTS = ['joint:1', 'joint:2'];
 const CHOICE_FOCUS = {
@@ -40,7 +40,8 @@ export function focusOf(step) {
   if (!step) return null;
   const what = step.id.split(':')[0];
   const side = what === 'drive' || what === 'insert';
-  if (step.kind === 'tap') return { targets: [step.target, ...Object.keys(step.trap || {})], view: side ? 'side' : 'front' };
+  // ゴムパッキンを外す段：耳の板の間にあるので、上からのぞく
+  if (step.kind === 'tap') return { targets: [step.target, ...Object.keys(step.trap || {})], view: side ? 'side' : step.id === 'ringOff' ? 'top' : 'front' };
   if (step.kind === 'multi') return { targets: [...step.targets], view: 'front' };
   if (step.kind === 'free') return { targets: ['pin:' + step.pin], view: 'side' };
   if (step.kind === 'align') return { targets: ['pin:' + step.pin], view: 'front' };
@@ -53,8 +54,8 @@ export function focusOf(step) {
 }
 
 // 見る点から、視点を決める。points：[[x, y, z], …]（手元の画面の座標。+z が手前）
-// view：'front'（手前の少し右上から）｜'side'（ピンの軸の横から。抜ける・入るのが見える）、close：動作の間（目の前まで寄る）
-const DIRS = { front: [0.32, 0.26, 1], side: [1, 0.32, 0.62] };
+// view：'front'（手前の少し右上から）｜'side'（ピンの軸の横から。抜ける・入るのが見える）｜'top'（上からのぞく。耳の板の間が見える）、close：動作の間（目の前まで寄る）
+const DIRS = { front: [0.32, 0.26, 1], side: [1, 0.32, 0.62], top: [0.3, 1, 0.7] };
 export function frameCam(points, { view = 'front', close = false } = {}) {
   const n = points.length;
   const look = [0, 1, 2].map((k) => points.reduce((sum, p) => sum + p[k], 0) / n);

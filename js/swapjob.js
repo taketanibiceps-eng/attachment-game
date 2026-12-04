@@ -579,7 +579,7 @@ export function createSwapJob(env) {
     else if (k === 'lever') { const g = near('grip'); g.userData.held.visible = false; g.rotation.z = -0.5 * ease((u - 0.3) / 0.4) * on; }
     else if (k === 'ring') {
       // ゴムをつまんで、動かす（行き先は、ゴムの今の行き先）
-      const goal = shot.struck ? rings[0].userData.goal : null; const m = goal ? ease((u - hit) / 0.3) : 0;
+      const goal = shot.struck ? ringShown().userData.goal : null; const m = goal ? ease((u - hit) / 0.3) : 0;
       const to = goal ? [goal.x, goal.y, goal.z] : shot.at;
       const g = show('grip', x + (to[0] - x) * m + 0.1 * away, y + (to[1] - y) * m - 0.06 * away, z + (to[2] - z) * m + 0.25 * away); g.userData.held.visible = false;
     } else if (k === 'gun') {
@@ -643,8 +643,12 @@ export function createSwapJob(env) {
   const queue = [];            // 重機の動きの並び：{ to, then }
   const idxOf = (id) => S.steps.findIndex((s) => s.id === id);
   const armIdx = idxOf('align:arm');
-  const group = () => (S.attached === 'old' ? 'remove' : S.step && ['recheck', 'leak'].includes(S.step.id) ? 'after' : 'install');
-  const stand = () => (phase === 'readyA' ? STAND.a : phase === 'readyB' || phase === 'readyLeak' ? STAND.b : null);
+  // ゴムパッキンを外す段：アームは上がって次のアタッチメントへ行ったあと。外したバケットの所へ戻って外す
+  const ringTime = () => !!S.step && S.step.id === 'ringOff';
+  // 押す所にするゴムパッキン：外す段では、手前から見える向こう側の耳の物（手前の耳の物は、板の裏に隠れる）
+  const ringShown = () => rings[ringTime() ? 1 : 0];
+  const group = () => (S.attached === 'old' || ringTime() ? 'remove' : S.step && ['recheck', 'leak'].includes(S.step.id) ? 'after' : 'install');
+  const stand = () => (phase === 'readyA' || (phase === 'readyB' && ringTime()) ? STAND.a : phase === 'readyB' || phase === 'readyLeak' ? STAND.b : null);
   const nearStand = () => { const s = stand(); return !!s && Math.hypot(walker.pos.x - s.x, walker.pos.z - s.z) < STAND_REACH; };
   const hoeDist = () => Math.hypot(walker.pos.x - HOE.x, walker.pos.z - HOE.z);
   const inView = () => env.mode() === 'jobview';
@@ -656,9 +660,10 @@ export function createSwapJob(env) {
   // 手元の画面を、今の状態に合わせる
   function sync(dt) {
     const st = S.step; const id = st ? st.id : '';
-    const install = S.attached !== 'old';
+    const install = S.attached !== 'old' && !ringTime();
     if (!st || st.kind !== 'align') peer = false;
     oldAtt.visible = !install; newAtt.visible = install;
+    armGroup.visible = !ringTime();          // ゴムパッキンを外すときは、アームはもう上がって、ここには無い
     // バケットを置いているときは、地面を下げる（バケットの深さの分）
     drop = !install || version === 'bucket' ? DROP : 0;
     floor.position.y = -drop; mate.root.position.y = -drop;
@@ -698,12 +703,15 @@ export function createSwapJob(env) {
     // 突き棒：抜くときは、1発目を直接叩いたあとで当てる
     rod.visible = id.startsWith('drive:') && st.progress >= 1;
     if (rod.visible) { const p = id.slice(6); rod.position.set(HOLE[p].x, HOLE[p].y, 0.26 - (1 - S.pinPos[p]) * 0.6 + 0.4); }
-    // ゴム（Oリング）：外すバケットは、溝に入っている → ボスの上へ逃がす。付けるバケットは、置いてある → ボスの上に掛ける → 溝へ落とし込む
-    const ringState = (install ? 'n:' : 'o:') + (install ? S.rings : S.oldRing === 'seated' ? 'seated' : 'hung');
+    // ゴム（Oリング）：外すバケットは、アームとバケットの間にある → アームが上がると、耳の板の内側に残る → つまんで外す。
+    // 付けるバケットは、置いてある → ボスの上に掛ける → 溝へ落とし込む
+    const ringState = (install ? 'n:' : 'o:') + (install ? S.rings : S.oldRing !== 'seated' ? 'taken' : ringTime() ? 'left' : 'seated');
     for (const r of rings) {
       r.visible = !install || version === 'bucket';
       const goal = r.userData.goal || (r.userData.goal = new THREE.Vector3());
       if (ringState.endsWith('seated')) { r.rotation.set(0, 0, 0); goal.set(A.x + armGroup.position.x, A.y + armGroup.position.y, r.userData.z); }
+      else if (ringState === 'o:left') { r.rotation.set(0, 0, 0); goal.set(A.x, A.y, r.userData.z > 0 ? 0.15 : -0.15); }
+      else if (ringState === 'o:taken') { r.rotation.set(Math.PI / 2, 0, 0); goal.set(A.x + 0.02, A.y + 0.34, r.userData.z > 0 ? 0.02 : -0.01); }
       else if (ringState.endsWith('hung')) { r.rotation.set(0, 0, 0); goal.set(A.x - 0.02, A.y + 0.2, r.userData.z > 0 ? 0.215 : -0.215); }
       else { r.rotation.set(Math.PI / 2, 0, 0); goal.set(0.06 + (r.userData.z > 0 ? 0.12 : -0.1), H - 0.2 + 0.016, 0.31); }
       // 手で動かしたときは、なめらかに動く。バケットが替わったときは、すぐ置き直す
@@ -732,7 +740,7 @@ export function createSwapJob(env) {
     if (S.step && S.step.id === 'coat') { const k = KEEP[target.slice(4)]; return [k.x, 0.47 - drop, k.z]; }
     if (target.startsWith('pin:')) { const h = HOLE[target.slice(4)]; return [h.x, h.y, 0.27]; }
     if (target.startsWith('lock:')) { const h = HOLE[target.slice(5)]; return [h.x, h.y - 0.12, 0.25]; }
-    if (target === 'ring') { const p = rings[0].position; return [p.x, p.y, p.z]; }
+    if (target === 'ring') { const p = ringShown().position; return [p.x, p.y, p.z]; }
     if (target === 'chisel') return [0.98, 0.43, 0.1];
     if (target === 'bush') return [A.x, A.y, 0.28];
     if (target.startsWith('nip:')) { const n = NIP[target]; return [n.x + n.g.position.x, n.y + n.g.position.y, 0.08]; }
@@ -776,6 +784,8 @@ export function createSwapJob(env) {
     // 動作を見せて、「効く時」に本番（拭けた・回った・抜けた）
     const done = await playAct(actionOf(st, target), target, st, () => S.tap(target, hand));
     if (done.fixed) env.note('leakFixed');
+    // ゴムパッキンを外したら、外したバケットの所は終わり。次のアタッチメントの所へ歩く
+    if (st.id === 'ringOff' && done.ok) { await beat(500); env.exitView(); }
     env.refresh();
   }
   // オペへの指示：必ず手を挙げる（手元の画面では、自分の右手が画面に上がる。歩いているときは、自分の人形が手を挙げる）
@@ -824,6 +834,7 @@ export function createSwapJob(env) {
       if (phase === 'idle') return 'board';
       if (phase === 'working') return null;
       if (phase === 'readyA') return 'goA';
+      if (phase === 'readyB' && ringTime()) return 'goRing';
       if (phase === 'readyB' || phase === 'readyLeak') return 'goB';
       return 'moving';
     },
