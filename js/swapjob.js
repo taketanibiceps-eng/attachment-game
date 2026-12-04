@@ -7,6 +7,7 @@ import * as T from './text.js';
 import { HOE, HOE_DIM, SWING_B, SPOT_B, STAND, SAFE_SPOT, ik } from './world.js';
 import { createSwap, USES } from './swap.js';
 import { concreteTexture } from './textures.js';
+import { LINK, linkPin, linkJoint, armTail, boomEnd, dropParts } from './hoelink.js';
 
 export const VIEW_AT = { x: 120, z: 0 };     // 手元の画面の置き場所
 const SIGNAL_RANGE = 16;                     // 合図が届く距離
@@ -32,6 +33,7 @@ const CAMS = {
   main: { pos: [1.0, 1.1, 2.1], look: [0.22, 0.7, 0] },
   deep: { pos: [1.3, 1.1, 2.9], look: [0.2, 0.36, 0.1] },      // バケットを置いているとき（下まで入るよう、少し引く）
   hose: { pos: [0.3, 1.95, 3.4], look: [-0.55, 1.9, 0] },
+  grease: { pos: [0.75, 1.3, 1.8], look: [0.05, 0.98, 0] },    // グリスの段（アームの先・リンクまわりの口4か所）
 };
 // 重機の形（u・v：ブームの根元から見たアームの先、tilt：アタッチメントの角度、swing：旋回）
 const POSE = {
@@ -129,16 +131,86 @@ function worldBreaker() {
 }
 const CHISEL_TIP = 1.07;                     // ブレーカー：ピンからチゼルの先までの長さ（模型の単位）
 
+// 重機のリンクと油圧シリンダーを、動きに合わせて引き直す仕組み。
+// 模型（hoe.glb）に焼き付けてあるリンク・シリンダーを外し、同じ色で作り直して、角度が変わるたびに置き直す。
+// 模型が仮の形（読み込めなかったとき）なら、何もしない（null）
+function makeHoeLinks(upper, boom, arm) {
+  const mats = {};
+  const strip = (node, drop) => {
+    for (const m of node.children) {
+      if (!m.isMesh || !m.geometry.index || Array.isArray(m.material)) continue;
+      const name = m.material.name; mats[name] = m.material;
+      const at = m.geometry.attributes.position; const pos = new Float32Array(at.count * 3);
+      for (let i = 0; i < at.count; i++) { pos[i * 3] = at.getX(i); pos[i * 3 + 1] = at.getY(i); pos[i * 3 + 2] = at.getZ(i); }
+      const old = m.geometry.index.array;
+      const kept = dropParts(pos, old, (box) => drop(name, (box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2));
+      if (kept.length !== old.length) { m.geometry = m.geometry.clone(); m.geometry.setIndex(new THREE.BufferAttribute(kept, 1)); }
+    }
+  };
+  const near = (x, y, px, py) => Math.hypot(x - px, y - py) < 0.06;
+  // アーム：バケットシリンダー（筒・棒・先のピン）と、リンク3枚を外す。シリンダーの根元のピンと、リンクの付け根のピンは残す
+  strip(arm, (name, x, y) => name === 'HoeChrome' || name === 'HoeSteel' || (name === 'HoeDark' && x > 0.3 && x < 1.06 && y > 0.1));
+  if (!mats.HoeChrome) return null;
+  // ブーム：ブームシリンダーとアームシリンダー（筒・棒・動く側のピン）を外す。ブームに付いているピン2本は残す
+  strip(boom, (name, x, y) => name === 'HoeChrome' || (name === 'HoeDark' && !near(x, y, LINK.boomCyl.end.x, LINK.boomCyl.end.y) && !near(x, y, LINK.armCyl.base.x, LINK.armCyl.base.y)));
+  const dark = mats.HoeDark; const chrome = mats.HoeChrome; const steel = mats.HoeSteel || dark;
+  const make = (parent, geo, mat, z = 0) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; m.userData.z = z; parent.add(m); return m; };
+  const tube = (parent, r, mat, z = 0) => make(parent, new THREE.CylinderGeometry(r, r, 1, 12), mat, z);            // 長さ1の丸棒（y が長さ）
+  const flat = (parent, w, t, mat, z = 0) => make(parent, new THREE.BoxGeometry(w, 1, t), mat, z);                  // 長さ1の板
+  const pin = (parent, r, len, mat, z = 0) => { const m = make(parent, new THREE.CylinderGeometry(r, r, len, 12), mat, z); m.rotation.x = Math.PI / 2; return m; };
+  // p0 → p1 に渡す
+  const span = (m, p0, p1) => { const dx = p1.x - p0.x; const dy = p1.y - p0.y; m.position.set((p0.x + p1.x) / 2, (p0.y + p1.y) / 2, m.userData.z); m.scale.y = Math.max(0.001, Math.hypot(dx, dy)); m.rotation.z = Math.atan2(dy, dx) - Math.PI / 2; };
+  // シリンダー1本：筒（根元から決まった長さ）・筒の口・棒（筒の中から先まで）
+  const cylinder = (parent, rBarrel, rRod, barrel, z = 0) => {
+    const parts = { barrel: tube(parent, rBarrel, dark, z), gland: tube(parent, rBarrel * 0.82, dark, z), rod: tube(parent, rRod, chrome, z) };
+    return (base, end) => {
+      const d = Math.hypot(end.x - base.x, end.y - base.y) || 1e-6; const ux = (end.x - base.x) / d; const uy = (end.y - base.y) / d;
+      const at = (k) => ({ x: base.x + ux * k, y: base.y + uy * k });
+      span(parts.barrel, base, at(barrel)); span(parts.gland, at(barrel), at(barrel + 0.04)); span(parts.rod, at(barrel * 0.5), end);
+    };
+  };
+  // アームの上：リンク（アーム側2枚・バケット側1本）、継ぎ目のピン、バケットシリンダー
+  const idlers = [0.07, -0.07].map((z) => flat(arm, 0.045, 0.02, steel, z));
+  const link = flat(arm, 0.05, 0.06, steel);
+  const jointPin = pin(arm, 0.03, 0.17, dark);
+  const bucketCyl = cylinder(arm, 0.045, 0.022, LINK.bucketCyl.barrel);
+  // ブームの上：アームシリンダーと、アームの尻のピン
+  const armCyl = cylinder(boom, 0.045, 0.022, LINK.armCyl.barrel);
+  const tailPin = pin(boom, 0.03, 0.12, dark);
+  // 上部旋回体：ブームシリンダーと、根元のピン（ブームと同じ z）
+  const bz = boom.position.z;
+  const boomCyl = cylinder(upper, 0.05, 0.024, LINK.boomCyl.barrel, bz);
+  pin(upper, 0.035, 0.12, dark, bz).position.set(LINK.boomCyl.base.x, LINK.boomCyl.base.y, bz);
+  return {
+    // b：ブームの角度、a：アームの角度、theta：バケット（アタッチメント）の角度
+    update(b, a, theta) {
+      const j = linkJoint(theta);
+      for (const m of idlers) span(m, LINK.q, j);
+      span(link, j, linkPin(theta));
+      jointPin.position.set(j.x, j.y, 0);
+      bucketCyl(LINK.bucketCyl.base, j);
+      const t = armTail(a);
+      armCyl(LINK.armCyl.base, t); tailPin.position.set(t.x, t.y, 0);
+      boomCyl(LINK.boomCyl.base, boomEnd(b));
+    },
+  };
+}
+
 // 重機を動かす台
 function makeRig(hoeRoot, fast) {
   const get = (n) => hoeRoot.getObjectByName(n);
   const upper = get('Hoe_Upper'); const boom = get('Hoe_Boom'); const arm = get('Hoe_Arm');
   const RATE = { swing: 0.55, u: 0.9, v: 0.9, tilt: 1.4 };
   const rig = { pose: { ...POSE.idle }, goal: { ...POSE.idle }, node: get('Hoe_Bucket'), arm, moving: false };
+  const links = makeHoeLinks(upper, boom, arm);
+  rig.linked = !!links;
   rig.apply = () => {
     const [b, a] = ik(rig.pose.u, rig.pose.v);
     upper.rotation.y = rig.pose.swing; boom.rotation.z = b; arm.rotation.z = a;
-    if (rig.node) rig.node.rotation.z = rig.pose.tilt - b - a;
+    // リンクとシリンダーは、アタッチメントを外している間も、同じ角度のまま付いて動く
+    const theta = rig.pose.tilt - b - a;
+    if (rig.node) rig.node.rotation.z = theta;
+    if (links) links.update(b, a, theta);
   };
   rig.to = (g) => { Object.assign(rig.goal, g); };
   rig.update = (dt) => {
@@ -209,6 +281,8 @@ export function createSwapJob(env) {
     const cab = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.5, 1.1), lambert(0x9fc0d6)); cab.position.set(-4.9, 3.1, 0.3); floor.add(cab);
     const track = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.9, 3.0), M.dark); track.position.set(-5.6, 0.45, -0.4); floor.add(track);
     const rag = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.012, 0.5), M.rag); rag.position.set(1.1, 0.006, 0.66); rag.receiveShadow = true; floor.add(rag);
+    // 道具を入れてきたバケツ（道具を持っている間だけ見せる）
+    const p = env.pailOf && env.pailOf(); if (p) { p.position.set(1.72, 0, 0.28); floor.add(p); floor.userData.pail = p; }
   }
   const earGeo = (() => {
     const s = shapeOf([[-0.17, H - 0.2], [0.62, H - 0.2], [0.64, H + 0.1], [0.54, H + 0.21], [0.34, H + 0.2], [0.14, H + 0.15], [-0.04, H + 0.14], [-0.16, H + 0.06]]);
@@ -311,6 +385,32 @@ export function createSwapJob(env) {
   const bushes = [A, L].map((c) => { const b = tube(0.045, 0.062, 0.022, lambert(0xd9b13a, { side: THREE.DoubleSide })); b.position.set(c.x, c.y, 0.262); b.visible = false; dio.add(b); return b; });
   // 突き棒（ピンを叩いて抜く間、ピンの手前の端に当てる）
   const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.8, 10), M.steel); rod.rotation.x = Math.PI / 2; rod.castShadow = true; rod.visible = false; dio.add(rod);
+  // グリスガン（グリスの口にさして見せる）。原点＝口金の先。口金は上からかぶせ、管と筒は右上へ伸びる（口を隠さない）
+  const gun = new THREE.Group(); gun.visible = false; dio.add(gun);
+  const gunLever = new THREE.Group(); gunLever.position.set(0.15, 0.24, 0.05); gun.add(gunLever);
+  {
+    const rod3 = (parent, p0, p1, r, mat) => {
+      const a = new THREE.Vector3(...p0); const b = new THREE.Vector3(...p1);
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, a.distanceTo(b), 10), mat);
+      m.position.copy(a).add(b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); m.castShadow = true; parent.add(m);
+    };
+    rod3(gun, [0, 0, 0], [0, 0.045, 0], 0.013, M.steel);                      // 口金
+    rod3(gun, [0, 0.045, 0], [0.12, 0.2, 0.04], 0.006, M.steel);              // 管
+    rod3(gun, [0.11, 0.19, 0.04], [0.16, 0.25, 0.05], 0.032, M.dark);         // 頭
+    rod3(gun, [0.15, 0.24, 0.05], [0.36, 0.44, 0.1], 0.03, lambert(0x4d6fae)); // 筒
+    rod3(gunLever, [0, 0, 0], [0.22, 0.14, 0.09], 0.008, M.dark);             // レバー
+  }
+  let shot = null;             // グリスをさしている間 { id, at:[x,y,z], t0, dur }
+  // グリスの口を押した：視点を寄せて、グリスガンをさし、レバーを握って入れる
+  async function greaseShot(target) {
+    const dur = fast ? 160 : 1700;
+    shot = { id: target, at: spotAt(target), t0: performance.now(), dur };
+    lock = true; env.refresh();
+    await wait(dur * 0.35); sound.play('click');
+    await wait(dur * 0.25); sound.play('click');
+    await wait(dur * 0.4);
+    shot = null; lock = false;
+  }
   // 抜け止め（バケット：抜け止めピンとリング／Zフォーク：ボルトとナット2個）
   const locks = {}; const nuts = {};
   for (const p of ['arm', 'link']) {
@@ -321,9 +421,10 @@ export function createSwapJob(env) {
     lk.userData.loop = loop;
     dio.add(lk); locks[p] = lk;
     const nt = new THREE.Group(); nt.position.set(c.x, c.y, 0.235);
-    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.3, 8), M.pin); bolt.position.y = 0.02; nt.add(bolt);
-    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.022, 6), M.steel); head.position.y = -0.125; nt.add(head);
-    const list = [0.1, 0.128].map((y) => { const n = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.024, 6), M.steel); n.position.y = y; nt.add(n); return n; });
+    // ロックボルトは上から通す。頭が上、ナット2個は下（ナットがゆるんで落ちても、ボルトは残る）
+    const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.27, 8), M.pin); bolt.position.y = -0.035; nt.add(bolt);
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.022, 6), M.steel); head.position.y = 0.096; nt.add(head);
+    const list = [-0.106, -0.134].map((y) => { const n = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.024, 6), M.steel); n.position.y = y; nt.add(n); return n; });
     dio.add(nt); nuts[p] = { group: nt, list };
   }
   // ゴム（Oリング）。アーム側のボスの両わき
@@ -383,6 +484,7 @@ export function createSwapJob(env) {
     // バケットを置いているときは、地面を下げる（バケットの深さの分）
     drop = !install || version === 'bucket' ? DROP : 0;
     floor.position.y = -drop; mate.root.position.y = -drop;
+    if (floor.userData.pail) floor.userData.pail.visible = env.carrying();
     // アームとリンクのずれ
     let ax = 0; let ay = 0; let lx = 0;
     if (install) {
@@ -417,7 +519,15 @@ export function createSwapJob(env) {
       else if (ringState === 'hung') { r.rotation.set(0, 0, 0); r.position.set(A.x - 0.02, A.y + 0.2, r.userData.z > 0 ? 0.215 : -0.215); }
       else { r.rotation.set(Math.PI / 2, 0, 0); r.position.set(0.06 + (r.userData.z > 0 ? 0.12 : -0.1), H - 0.2 + 0.016, 0.31); }
     }
-    for (const [nid, blob] of Object.entries(nips)) blob.visible = install && S.greased.has(nid);
+    // グリスをさしている間：ガンを口へ寄せて、レバーを握る。グリスは、握ったあとに出る
+    const su = shot ? Math.min(1, (performance.now() - shot.t0) / shot.dur) : 1;
+    gun.visible = !!shot;
+    if (shot) {
+      const away = Math.max(1 - su / 0.25, su > 0.85 ? (su - 0.85) / 0.15 : 0, 0);
+      gun.position.set(shot.at[0] + 0.05 * away, shot.at[1] + 0.012 + 0.12 * away, shot.at[2] + 0.04 * away);
+      gunLever.rotation.z = su > 0.3 && su < 0.85 ? -0.3 * Math.abs(Math.sin((su - 0.3) / 0.55 * Math.PI * 2)) : 0;
+    }
+    for (const [nid, blob] of Object.entries(nips)) blob.visible = install && S.greased.has(nid) && !(shot && shot.id === nid && su < 0.6);
     for (const i of [1, 2]) {
       const h = hoses[i]; if (!h) continue;
       const show = install;
@@ -436,7 +546,7 @@ export function createSwapJob(env) {
     // ピンにグリスを塗る段：印は、立ててあるピンの所に出す
     if (S.step && S.step.id === 'coat') { const k = KEEP[target.slice(4)]; return [k.x, 0.47 - drop, k.z]; }
     if (target.startsWith('pin:')) { const h = HOLE[target.slice(4)]; return [h.x, h.y, 0.27]; }
-    if (target.startsWith('lock:')) { const h = HOLE[target.slice(5)]; return [h.x, h.y + 0.12, 0.25]; }
+    if (target.startsWith('lock:')) { const h = HOLE[target.slice(5)]; return [h.x, h.y - 0.12, 0.25]; }
     if (target === 'ring') { const p = rings[0].position; return [p.x, p.y, p.z]; }
     if (target === 'chisel') return [0.98, 0.43, 0.1];
     if (target === 'bush') return [A.x, A.y, 0.28];
@@ -478,6 +588,7 @@ export function createSwapJob(env) {
     }
     if (r.note) { env.note(r.note); return; }
     if (!r.ok) return;
+    if (USES.grease.includes(hand) && (target.startsWith('nip:') || target === 'chisel')) await greaseShot(target);
     sound.play(USES.hammer.includes(hand) && (kindOf(st) === 'drive' || kindOf(st) === 'insert') ? 'thud' : 'click');
     if (r.fixed) env.note('leakFixed');
     env.refresh();
@@ -485,6 +596,8 @@ export function createSwapJob(env) {
 
   const job = {
     root, S, rig,
+    // 確認用：グリスをさしている途中の姿を、しばらく見せる
+    peekShot(target, ms = 4000) { shot = { id: target, at: spotAt(target), t0: performance.now() - ms * 0.5, dur: ms }; setTimeout(() => { shot = null; }, ms * 0.3); },
     // オペが運転席に着いた：重機が動き始める
     setBoarded() { if (phase === 'idle') { phase = 'working'; env.refresh(); } },
     boarded: () => phase !== 'idle',
@@ -550,7 +663,7 @@ export function createSwapJob(env) {
     },
     handItems: () => HAND_ORDER.filter((id) => env.hasTool(id)).map((id) => ({ id, label: T.HAND_LABEL[id] })),
     viewMarks() {
-      if (lock || !S.step) return [];
+      if (lock || shot || !S.step) return [];
       // 文字の札は出さない。押す所そのものに、光る丸を出す（名前は、読み上げと長押しのために持たせるだけ）
       return S.spots().map(({ target, done, left, tag }) => {
         const a = spotAt(target);
@@ -563,7 +676,9 @@ export function createSwapJob(env) {
     camera() {
       // 穴をのぞき込む：ピンを入れる側から、穴の正面に顔を寄せる
       if (peer && S.step && S.step.kind === 'align') { const h = HOLE[S.step.pin]; return { pos: [VIEW_AT.x + h.x, h.y + 0.012, VIEW_AT.z + 0.6], look: [VIEW_AT.x + h.x, h.y, VIEW_AT.z] }; }
-      const c = S.step && HOSE_STEPS.includes(S.step.id) ? CAMS.hose : drop ? CAMS.deep : CAMS.main;
+      // グリスをさしている間は、その口へ寄る。グリスの段は、4か所の口が大きく見える所から見る
+      if (shot) return { pos: [VIEW_AT.x + shot.at[0] + 0.3, shot.at[1] + 0.32, VIEW_AT.z + shot.at[2] + 1.0], look: [VIEW_AT.x + shot.at[0] + 0.08, shot.at[1] + 0.1, VIEW_AT.z + shot.at[2]] };
+      const c = S.step && HOSE_STEPS.includes(S.step.id) ? CAMS.hose : S.step && S.step.id === 'grease' ? CAMS.grease : drop ? CAMS.deep : CAMS.main;
       return { pos: [VIEW_AT.x + c.pos[0], c.pos[1], VIEW_AT.z + c.pos[2]], look: [VIEW_AT.x + c.look[0], c.look[1], VIEW_AT.z + c.look[2]] };
     },
     // 吹き出しを出す所（手元の画面）

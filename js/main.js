@@ -5,7 +5,7 @@ import * as T from './text.js';
 import { createFlow, UNSAFE, UNSAFE_LIMIT } from './flow.js';
 import { HOE, BLOCKS, inSwing, nearest } from './world.js';
 import { createWalker } from './walk.js';
-import { TOOLS, GEAR, GEAR_FEET, GEAR_HANDS, CARRY_MAX, createInventory, judge, judgeGear, toolName } from './tools.js';
+import { TOOLS, GEAR, GEAR_FEET, GEAR_HANDS, PAIL, createInventory, judge, judgeGear, toolName } from './tools.js';
 import { score, formatTime, MISTAKE_SECONDS, EXTRA_SECONDS } from './score.js';
 import { createScene, webglAvailable } from './scene.js';
 import { buildSite } from './site.js';
@@ -101,6 +101,22 @@ function extraTools() {
     add(g, new THREE.BoxGeometry(0.16, 0.02, 0.12), lambert(0xc57a44), 0.02, 0.03, 0.01, 0, 0.1);
     out.set('waste', g);
   }
+  { // バケツ（道具を入れて運ぶ）。PailFill：中に入れた道具の柄（道具を入れている間だけ見せる）
+    const g = new THREE.Group();
+    const tin = new THREE.MeshLambertMaterial({ color: 0x7f97ad, side: THREE.DoubleSide });
+    const wall = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.115, 0.27, 20, 1, true), tin); wall.position.y = 0.135; wall.castShadow = true; g.add(wall);
+    const base = new THREE.Mesh(new THREE.CircleGeometry(0.115, 20), tin); base.rotation.x = -Math.PI / 2; base.position.y = 0.006; g.add(base);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.008, 6, 24), steel); rim.rotation.x = Math.PI / 2; rim.position.y = 0.27; g.add(rim);
+    const bail = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.005, 6, 20, Math.PI), dark); bail.position.y = 0.27; g.add(bail);
+    add(g, new THREE.CylinderGeometry(0.014, 0.014, 0.07, 8), wood, 0, 0.42, 0, Math.PI / 2);
+    const fill = new THREE.Group(); fill.name = 'PailFill'; fill.visible = false;
+    add(fill, new THREE.CylinderGeometry(0.014, 0.016, 0.3, 8), wood, 0.05, 0.22, 0.03, -0.3);
+    add(fill, new THREE.BoxGeometry(0.03, 0.3, 0.01), steel, -0.06, 0.2, -0.02, 0.35);
+    add(fill, new THREE.CylinderGeometry(0.026, 0.026, 0.24, 10), lambert(0x4d6fae), -0.02, 0.2, 0.06, 0.12);
+    add(fill, new THREE.BoxGeometry(0.16, 0.03, 0.12), lambert(0xb6602c), 0.02, 0.26, -0.05, 0.2);
+    g.add(fill);
+    out.set('pail', g);
+  }
   return out;
 }
 
@@ -112,6 +128,10 @@ function stockStore(toolMap, s) {
   const sx = s.x0 + 3.0; const sz = s.z1 - 0.5;
   put('sethammer', sx + 0.2, 0.58, sz); put('grease', sx + 0.8, 0.58, sz); put('cleaner', sx + 1.4, 0.58, sz);
   put('spanner', sx + 0.3, 1.13, sz); put('monkey', sx + 1.0, 1.13, sz); put('brush', sx + 1.5, 1.13, sz);
+  put('waste', sx + 0.8, 1.13, sz - 0.02);
+  // バケツ（選んだ道具を入れて運ぶ）。棚の手前の床に置いてある
+  const pail = toolMap.get('pail');
+  if (pail) { const o = pail.clone(true); o.position.set(sx - 0.45, 0, sz - 0.25); g.add(o); g.userData.pail = o; }
   return g;
 }
 
@@ -135,7 +155,6 @@ async function boot() {
   let J = null;                    // 交換の手順のつなぎ役（swapjob.js）
   const walker = createWalker(START);
   const hasTool = (id) => worn.includes(id) || inventory.has(id);
-  const heavy = () => inventory.list().length > CARRY_MAX;
 
   const flow = createFlow({ has: hasTool, jobDone: () => !!J && J.done() });
   const scene = createScene(canvas);
@@ -172,7 +191,13 @@ async function boot() {
     const m = new THREE.Mesh(new THREE.BoxGeometry(vanBox.x1 - vanBox.x0, 1.9, vanBox.z1 - vanBox.z0), lambert(0xf2f2ee));
     m.position.set((vanBox.x0 + vanBox.x1) / 2, 0.95, (vanBox.z0 + vanBox.z1) / 2); m.castShadow = true; scene.add(m);
   }
-  scene.add(stockStore(models.tools, BLOCKS.find((b) => b.id === 'store')));
+  const storeGroup = stockStore(models.tools, BLOCKS.find((b) => b.id === 'store'));
+  scene.add(storeGroup);
+  const storePail = storeGroup.userData.pail || null;
+  // 自分が提げて歩くバケツ（道具を入れている間だけ見せる）
+  const pailOf = () => { const m = models.tools.get(PAIL.id); if (!m) return null; const o = m.clone(true); const f = o.getObjectByName('PailFill'); if (f) f.visible = true; return o; };
+  const handPail = pailOf();
+  if (handPail) { handPail.position.set(-0.3, 0.42, 0.12); handPail.visible = false; player.root.add(handPail); }
   const icons = toolIcons(models.iconTools);
 
   const input = createInput(canvas);
@@ -357,7 +382,7 @@ async function boot() {
     makePerson: () => person({ vest: 0xf28c28 }, { vest: 0xf28c28 }),
     hasTool, lack: (action) => lack(action), wrong: (name) => wrong(name), note: (key) => note(key), refresh: () => refresh(),
     badEnd: (kind) => badEnd(kind), gearReady: () => gearReady(), enterView: () => enterView(), exitView: () => exitWork(),
-    teleport: (spot) => teleport(spot), mode: () => mode, hand: () => hand,
+    teleport: (spot) => teleport(spot), mode: () => mode, hand: () => hand, pailOf, carrying: () => inventory.list().length > 0,
   };
 
   async function act(event) {
@@ -415,7 +440,7 @@ async function boot() {
     if (event === 'near:store') {
       const r = flow.send('store');
       if (!r.ok) { note(r.note); return; }
-      ui.showStore(TOOLS, inventory.list(), icons, { max: CARRY_MAX });
+      ui.showStore(TOOLS, inventory.list(), icons, { pail: icons.get(PAIL.id) });
       return;
     }
     if (event.startsWith('j:')) { if (J) await J.act(event); return; }
@@ -441,7 +466,11 @@ async function boot() {
     }
     ui.setButtons(buttons);
     ui.setPanel(live && mode === 'jobview' ? J.viewPanel() : null);
-    ui.setInventory(live && mode === 'walk' ? inventory.list().map(toolName) : null, CARRY_MAX);
+    ui.setInventory(live && mode === 'walk' ? inventory.list().map(toolName) : null);
+    // バケツ：道具を入れたら、倉庫のバケツは無くなり、自分が提げて歩く
+    const carrying = inventory.list().length > 0;
+    if (storePail) storePail.visible = !carrying;
+    if (handPail) handPail.visible = carrying && mode === 'walk';
     const items = live && mode === 'jobview' ? J.handItems() : [];
     if (hand && !items.some((it) => it.id === hand)) hand = mode === 'jobview' ? null : hand;
     ui.setHand({ visible: live && mode === 'jobview', items, current: hand, icons });
@@ -494,7 +523,7 @@ async function boot() {
       stepNpc(mate, dt); stepNpc(ope, dt);
 
       if (mode === 'walk' && !ui.panel && !busy && live) {
-        walker.step(input.readWalk(dt), dt, { heavy: heavy() });
+        walker.step(input.readWalk(dt), dt, {});
         // 動いている重機の作業半径
         const moving = !!J && J.hoeMoving();
         if (inSwing(walker.pos, { x: HOE.x, z: HOE.z, radius: HOE.radius, working: moving })) {

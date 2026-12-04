@@ -55,7 +55,7 @@ export function createUI(root, onAction, { screenPos } = {}) {
   let toastTimer = 0;
   const liveBubbles = new Set();
   const markNodes = new Map();
-  let storeButtons = null; let storeHeld = null; let storeLabel = STORE.held; let storeMax = 0;
+  let storeButtons = null; let storeHeld = null; let storeLabel = STORE.held; let storeMax = 0; let storePail = '';
 
   function button(label, kind, handler) {
     const b = el('button', 'btn btn-' + kind, label);
@@ -115,15 +115,15 @@ export function createUI(root, onAction, { screenPos } = {}) {
 
     // 歩いているときの持ち物（名前の並び）。null で隠す
     // 歩いているときの持ち物。max：一度に運べる数。目盛りは、いっぱい（max 以上）で赤くなる
-    setInventory(names, max = 5) {
+    setInventory(names) {
       inventory.hidden = names === null;
       if (names === null) return;
-      const key = names.join('|') + '>' + max;
+      const key = names.join('|');
       if (inventory.dataset.key === key) return;
       inventory.dataset.key = key;
       inventory.textContent = '';
-      inventory.classList.toggle('is-full', names.length >= max);
-      inventory.append(gauge(names.length, max), el('span', 'inv-text', BAG.count(names.length, max) + (names.length ? '：' + names.join('・') : '')));
+      // 道具は、バケツに入れて運ぶ（数の限りは無い）
+      inventory.append(el('span', 'inv-text', BAG.pail(names.length) + (names.length ? '：' + names.join('・') : '')));
     },
 
     // 作業の画面で、手に持つ道具を選ぶ並び。items：[{id, label}]、current：今の道具
@@ -253,7 +253,7 @@ export function createUI(root, onAction, { screenPos } = {}) {
       const prefix = opts.prefix || 'store';
       panel = prefix;
       storeLabel = opts.held || STORE.held;
-      storeMax = opts.max || 0;
+      storeMax = opts.max || 0; storePail = opts.pail || '';
       const grid = el('div', 'store-grid');
       storeButtons = new Map();
       for (const it of items) {
@@ -277,7 +277,7 @@ export function createUI(root, onAction, { screenPos } = {}) {
       for (const [id, b] of storeButtons) b.classList.toggle('is-on', held.includes(id));
       const names = held.map((id) => (items.find((t) => t.id === id) || { name: id }).name);
       storeHeld.textContent = '';
-      if (storeMax) storeHeld.append(gauge(held.length, storeMax), el('span', 'inv-text', BAG.count(held.length, storeMax) + '　'));
+      if (storePail) { const img = el('img', 'store-pail'); img.src = storePail; img.alt = ''; storeHeld.append(img); }
       storeHeld.append(el('span', '', storeLabel + '：' + (names.length ? names.join('・') : STORE.none)));
     },
 

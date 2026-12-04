@@ -10,6 +10,7 @@ export const TOOLS = [
   { id: 'spanner', name: 'スパナ（2丁）' },
   { id: 'monkey', name: 'モンキーレンチ' },
   { id: 'brush', name: 'ワイヤブラシ' },
+  { id: 'waste', name: 'ウエス' },
   { id: 'bar', name: 'バール' },
   { id: 'kakeya', name: '掛矢' },
   { id: 'kensaki', name: '剣先スコップ' },
@@ -19,15 +20,16 @@ export const JOB_TOOLS = {
   // ロックボルトのダブルナットは、スパナ2丁（メガネレンチ）で回す：内側を押さえて、外側を回す。ねじは、先にワイヤブラシで掃除する。
   // モンキーレンチは、角をなめやすいので「あってもよい」（持って行っても減点しない。2026-12-04 に決めた）
   // バケット → バケット
-  bucket: { need: ['sethammer', 'tsukibo', 'grease', 'spanner', 'brush'], ok: ['hammer', 'cleaner', 'monkey'], forbidden: [] },
+  bucket: { need: ['sethammer', 'tsukibo', 'grease', 'spanner', 'brush', 'waste'], ok: ['hammer', 'cleaner', 'monkey'], forbidden: [] },
   // バケット → Zフォーク（油圧ホースがある。口はブレーキクリーナーで掃除し、スパナで締める）
-  fork: { need: ['sethammer', 'tsukibo', 'grease', 'cleaner', 'spanner', 'brush'], ok: ['hammer', 'monkey'], forbidden: [] },
+  fork: { need: ['sethammer', 'tsukibo', 'grease', 'cleaner', 'spanner', 'brush', 'waste'], ok: ['hammer', 'monkey'], forbidden: [] },
   // バケット → 油圧ブレーカー（Zフォークと同じ道具）
-  breaker: { need: ['sethammer', 'tsukibo', 'grease', 'cleaner', 'spanner', 'brush'], ok: ['hammer', 'monkey'], forbidden: [] },
+  breaker: { need: ['sethammer', 'tsukibo', 'grease', 'cleaner', 'spanner', 'brush', 'waste'], ok: ['hammer', 'monkey'], forbidden: [] },
 };
 
 export const EXTRA_SECONDS = 5;   // 要らない道具1つにつき足す時間
-export const CARRY_MAX = 6;       // 一度に運べる道具の数（Zフォーク・ブレーカーは、要る道具が6つ）
+// 道具置き場に置いてあるバケツ。選んだ道具は、これに入れてまとめて運ぶ（数の限りは無い。2026-12-04 に決めた）
+export const PAIL = { id: 'pail', name: 'バケツ' };
 
 export function classOf(job, id) {
   const j = JOB_TOOLS[job];
@@ -57,12 +59,11 @@ export function createInventory() {
   };
 }
 
-// 車に積んである装備と腰道具（身に着ける物。持って歩ける数には入れない）
+// 車に積んである装備と腰道具（身に着ける物）。ウエスは、道具置き場に置く（2026-12-04）
 export const GEAR = [
   // 腰道具・ポケット
   { id: 'driver', name: 'マイナスドライバー' },
   { id: 'shino', name: 'シノ' },
-  { id: 'waste', name: 'ウエス' },
   { id: 'kanazuchi', name: 'ハンマー（腰）' },
   { id: 'scale', name: 'スケール' },
   { id: 'cutter', name: 'カッター' },
@@ -78,7 +79,7 @@ export const GEAR = [
 // 足もとと手は、これが無いと作業を始められない（手は、革手袋かゴム手袋のどちらか）
 export const GEAR_FEET = 'nagagutsu';
 export const GEAR_HANDS = ['tebukuro', 'gomute'];
-const GEAR_NEED = ['driver', 'shino', 'waste', 'nagagutsu', 'megane'];
+const GEAR_NEED = ['driver', 'shino', 'nagagutsu', 'megane'];
 const GEAR_OK = ['kanazuchi', 'scale', 'tebukuro', 'gomute'];
 
 // 身に着けた物の判定。違う物は1つにつき5秒足す（減点）
