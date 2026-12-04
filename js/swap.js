@@ -269,9 +269,12 @@ export function createSwap(seed, version = 'bucket') {
       return next();
     },
     // 物を押す。hand：手に持っている道具（null＝何も持っていない）
-    tap(target, hand = null) {
+    // dry：下見（できるかどうかだけ答えて、何も変えない。間違いも数えない）。動作を見せてから、本番を呼ぶために使う
+    tap(target, hand = null, dry = false) {
       const st = S.step;
       if (!st) return no();
+      const miss = (name) => (dry ? { ok: false, mistake: name } : mistake(name));
+      const fine = { ok: true, dry: true };
       if (st.kind === 'align') {
         return { ok: false, note: 'notNow' };
       }
@@ -280,20 +283,23 @@ export function createSwap(seed, version = 'bucket') {
         if (!st.checked) return { ok: false, note: 'checkFirst' };
         if (S.leaking !== Number(target.slice(6))) return { ok: false, note: 'notNow' };
         if (!USES.spanner.includes(hand)) return { ok: false, need: 'spanner' };
+        if (dry) return fine;
         S.leaking = 0;
         return { ok: true, fixed: true };
       }
       if (st.kind !== 'tap' && st.kind !== 'multi') return { ok: false, note: 'notNow' };
       const targets = st.kind === 'tap' ? [st.target] : st.targets;
-      if (!targets.includes(target)) return st.trap && st.trap[target] ? mistake(st.trap[target]) : { ok: false, note: 'notNow' };
-      if (st.wrong && st.wrong[hand]) return mistake(st.wrong[hand]);
+      if (!targets.includes(target)) return st.trap && st.trap[target] ? miss(st.trap[target]) : { ok: false, note: 'notNow' };
+      if (st.wrong && st.wrong[hand]) return miss(st.wrong[hand]);
       if (st.tool && !USES[st.tool].includes(hand)) return { ok: false, need: st.tool };
       if (st.kind === 'multi') {
         if (st.doneSet.has(target)) return { ok: false, note: 'alreadyDone' };
+        if (dry) return fine;
         st.doneSet.add(target);
         effect(st, target);
         return st.doneSet.size >= st.targets.length ? next() : { ok: true };
       }
+      if (dry) return fine;
       st.progress += 1;
       const [what, pin] = st.id.split(':');
       // 外す：外側のナット → 内側のナット →（3回目で）ボルト。付ける：ボルト → 内側のナット →（3回目で）外側のナット

@@ -149,6 +149,13 @@ export function createSound(AudioCtor) {
       tone({ frequency: 310, seconds: 0.05, type: 'triangle', gain: 0.12 });
     } else if (name === 'hollow') {           // 裏に空洞があるときの、軽い音
       tone({ frequency: 420, seconds: 0.22, type: 'sine', gain: 0.22, slideTo: 300 });
+    } else if (name === 'scrub') {            // こする：ウエス（低く、やわらかい）・ワイヤブラシ（高く、ざらつく）
+      const wire = arg === 'wire';
+      for (let i = 0; i < 4; i++) crunch({ seconds: 0.12, from: wire ? 4200 : 1500, to: wire ? 2600 : 800, q: 0.9, gain: wire ? 0.13 : 0.07, at: 0.2 + i * 0.17 });
+    } else if (name === 'hiss') {             // スプレーを吹く
+      crunch({ seconds: 0.55, from: 6800, to: 5200, q: 0.6, gain: 0.15 });
+    } else if (name === 'ratchet') {          // スパナで回す
+      for (let i = 0; i < 3; i++) tone({ frequency: 1500, seconds: 0.025, type: 'square', gain: 0.05, at: 0.25 + i * 0.2 });
     } else if (name === 'mistake') {
       tone({ frequency: 170, seconds: 0.38, type: 'sawtooth', gain: 0.16, slideTo: 120 });
     } else if (name === 'result') {

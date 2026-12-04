@@ -96,6 +96,7 @@ export function createScene(canvas) {
       camera.position.lerp(want, k);
       lookNow.lerp(look, snap ? 1 : 1 - Math.exp(-dt * 14));
       camera.lookAt(lookNow);
+      camera.updateMatrixWorld();      // 同じコマで出す印（押す所の丸）が、1コマ遅れないように
       snap = false;
       focus(pos.x, pos.y, pos.z);
     },
@@ -115,6 +116,7 @@ export function createScene(canvas) {
       camera.position.lerp(want, k);
       lookNow.lerp(look, k);
       camera.lookAt(lookNow);
+      camera.updateMatrixWorld();      // 同じコマで出す印（押す所の丸）が、1コマ遅れないように
       snap = false;
       focus(cx, cy, z + 1);
     },
@@ -127,6 +129,7 @@ export function createScene(canvas) {
       camera.position.lerp(want, k);
       lookNow.lerp(look, k);
       camera.lookAt(lookNow);
+      camera.updateMatrixWorld();      // 同じコマで出す印（押す所の丸）が、1コマ遅れないように
       snap = false;
       focus(target[0], target[1], target[2] + 1);
     },

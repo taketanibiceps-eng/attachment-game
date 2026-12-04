@@ -197,7 +197,15 @@ async function boot() {
   // 自分が提げて歩くバケツ（道具を入れている間だけ見せる）
   const pailOf = () => { const m = models.tools.get(PAIL.id); if (!m) return null; const o = m.clone(true); const f = o.getObjectByName('PailFill'); if (f) f.visible = true; return o; };
   const handPail = pailOf();
-  if (handPail) { handPail.position.set(-0.3, 0.42, 0.12); handPail.visible = false; player.root.add(handPail); }
+  if (handPail) { handPail.visible = false; player.root.add(handPail); }
+  const PAIL_GRIP = 0.42;                       // バケツの底から、取っ手の握る所までの高さ
+  const handAt = new THREE.Vector3();
+  // バケツを、左手の握っている所から下げる（腕の動きに付いて行く）
+  const hangPail = () => {
+    if (!handPail || !handPail.visible) return;
+    player.root.worldToLocal(player.handPoint('left', handAt));
+    handPail.position.set(handAt.x, handAt.y - PAIL_GRIP, handAt.z);
+  };
   const icons = toolIcons(models.iconTools);
 
   const input = createInput(canvas);
@@ -471,6 +479,7 @@ async function boot() {
     const carrying = inventory.list().length > 0;
     if (storePail) storePail.visible = !carrying;
     if (handPail) handPail.visible = carrying && mode === 'walk';
+    if (player.holding !== (carrying && mode === 'walk')) player.setHolding(carrying && mode === 'walk');
     const items = live && mode === 'jobview' ? J.handItems() : [];
     if (hand && !items.some((it) => it.id === hand)) hand = mode === 'jobview' ? null : hand;
     ui.setHand({ visible: live && mode === 'jobview', items, current: hand, icons });
@@ -500,6 +509,14 @@ async function boot() {
       get busy() { return busy || ui.paused || (!!J && J.busy()); }, get result() { return lastResult; }, get draws() { return scene.drawCalls(); },
       get boss() { return bossAt ? { x: bossAt.x, z: bossAt.z, visible: boss.root.visible } : null; },
       teleport(x, z, yaw = walker.yaw) { teleport({ x, z, yaw }); },
+      // 確認用：提げているバケツの取っ手と、左手の位置（場面の座標）
+      pail() {
+        if (!handPail) return null;
+        player.root.updateMatrixWorld(true);
+        const grip = handPail.localToWorld(new THREE.Vector3(0, PAIL_GRIP, 0)); const hand = player.handPoint('left');
+        const base = handPail.getWorldPosition(new THREE.Vector3());
+        return { visible: handPail.visible && player.root.visible, gap: grip.distanceTo(hand), side: Math.hypot(base.x - player.root.position.x, base.z - player.root.position.z), bottom: base.y, holding: player.holding };
+      },
     };
   }
 
@@ -537,6 +554,7 @@ async function boot() {
       // 自分
       player.place(walker.pos.x, 0, walker.pos.z, walker.facing);
       player.walk(walker.walked * 4.2, walker.moving && mode === 'walk' ? 1 : 0);
+      hangPail();
       if (Math.floor(walker.walked / 0.75) !== stepCount) { stepCount = Math.floor(walker.walked / 0.75); if (mode === 'walk') sound.play('step'); }
       if (bossAt) {
         // 元請け：まっすぐ走ってくる

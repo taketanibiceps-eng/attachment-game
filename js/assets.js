@@ -28,6 +28,8 @@ export async function loadModels() {
   return { worker: people ? people.getObjectByName('Worker') : null, hoe, tools: toolMap, iconTools: iconMap, props: propMap };
 }
 
+const HANG_OUT = 0.3;      // 物を提げた腕を、体から離す角度（バケツが足に当たらないように）
+
 // 作業員。向きの決まり：+z が前。脚と腕は、付け根で前後に振れる
 // colors：{ vest, wear, helmet, skin }（指定した物だけ色を変える）
 export function personFromModel(template, colors = {}) {
@@ -50,9 +52,12 @@ export function personFromModel(template, colors = {}) {
   const foreL = root.getObjectByName('Worker_ForearmL'); const foreR = root.getObjectByName('Worker_ForearmR');
   const bend = (node, x) => { if (node) node.rotation.x = x; };
   const box = new THREE.Box3();
+  // 左手に物を提げているときの腕：体から少し離して下げ、ほとんど振らない（s：歩きの振り）
+  const hang = (s = 0) => { armL.rotation.set(-0.07 * s, 0, HANG_OUT); bend(foreL, -0.05); };
   const person = {
     root,
     pose: null,
+    holding: false,       // 左手に物（バケツ）を提げているか
     // 模型の決まり：もも・上腕は rotation.x の＋が後ろ、－が前。ひざは＋で曲がり、ひじは－で曲がる
     // phase：歩いた距離から出す足の振り。amount：0＝立ち止まり、1＝歩いている
     walk(phase, amount) {
@@ -67,6 +72,7 @@ export function personFromModel(template, colors = {}) {
         bend(foreL, -(0.12 + (0.3 + 0.3 * Math.max(0, s)) * amount));
         bend(foreR, -(0.12 + (0.3 + 0.3 * Math.max(0, -s)) * amount));
       }
+      if (person.holding && (!person.pose || person.pose === 'raise')) hang(s * amount);
     },
     // null＝歩きに合わせて振る／'carry'＝体の前で物を持つ／'raise'＝右手を上げる／'work'＝両手を前へ出す
     setPose(name) {
@@ -75,6 +81,15 @@ export function personFromModel(template, colors = {}) {
       else if (name === 'raise') { armL.rotation.set(0, 0, 0); armR.rotation.set(-2.6, 0, 0); bend(foreL, -0.12); bend(foreR, -0.3); }
       else if (name === 'work') { armL.rotation.set(-0.95, 0, 0); armR.rotation.set(-1.05, 0, 0); bend(foreL, -0.7); bend(foreR, -0.75); }
       else { armL.rotation.set(0, 0, 0); armR.rotation.set(0, 0, 0); bend(foreL, -0.12); bend(foreR, -0.12); }
+      if (person.holding && (!name || name === 'raise')) hang();
+    },
+    // 左手に物を提げる・放す
+    setHolding(on) { person.holding = !!on; person.setPose(person.pose); },
+    // 手（握っている所）の位置。場面の座標で返す。side：'left'｜'right'
+    handPoint(side = 'left', out = new THREE.Vector3()) {
+      const fore = side === 'left' ? foreL : foreR; const arm = side === 'left' ? armL : armR;
+      root.updateMatrixWorld(true);
+      return fore ? fore.localToWorld(out.set(0.005, -0.4, 0.015)) : arm.localToWorld(out.set(0, -0.66, 0));
     },
     place(x, y, z, facing) { root.position.set(x, y, z); if (facing !== undefined) root.rotation.y = Math.PI - facing; },
     // 両手（ひじから先）のいちばん高い所と、その真ん中の位置。物を手の上にのせて運ぶときに使う。無ければ null

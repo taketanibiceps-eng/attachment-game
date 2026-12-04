@@ -1,0 +1,71 @@
+// 作業の見せ方の決まり：その段でどこを見るか・押したときにどんな動作をするか・オペへの指示かどうか。画面は持たない。
+// 2026-12-04 の指示：「全ての作業は目の前に視点が来るように」「拭く・磨くなどの行為は必ず動作として」「オペに指示を出す際は必ず手を挙げて」
+
+// 動作の名前（動きそのものは swapjob.js が持つ）
+export const ACTION_KINDS = ['wipe', 'brush', 'ring', 'nut', 'nut2', 'boltOut', 'boltIn', 'hammer', 'hammerRod', 'push', 'driver', 'gun', 'spray', 'twist', 'wrench', 'lever'];
+
+// 動作の長さ（ミリ秒）と、効く時（0〜1。ここで、拭けた・回った・抜けた、になる）
+const TIMING = {
+  gun: [1700, 0.6], hammer: [900, 0.6], hammerRod: [900, 0.6], push: [900, 0.55], ring: [1100, 0.45],
+  boltOut: [1100, 0.5], boltIn: [1100, 0.6], lever: [1000, 0.5], twist: [1300, 0.65],
+};
+const STEP_KIND = {
+  wipe: 'wipe', brush: 'brush', ringOff: 'ring', ringOn: 'ring', seat: 'ring', insert: 'push', bush: 'push', hole: 'driver',
+  coat: 'gun', grease: 'gun', greaseChisel: 'gun', clean: 'spray', thread: 'twist', tighten: 'wrench', valves: 'lever',
+};
+
+// 押したときの動作。step：今の段（progress は、押す前の数）。戻り：{ kind, ms, hit }。動作が無ければ null
+export function actionOf(step, target) {
+  if (!step) return null;
+  const what = step.id.split(':')[0];
+  let kind = STEP_KIND[what] || null;
+  if (step.kind === 'leak') kind = 'wrench';                                             // 漏れている口を締め直す
+  else if (what === 'unlock') kind = ['nut2', 'nut', 'boltOut'][step.progress || 0];     // 外側のナット（スパナ2丁）→ 内側 → ボルトを抜く
+  else if (what === 'lock') kind = ['boltIn', 'nut', 'nut2'][step.progress || 0];        // ボルトを通す → 内側 → 外側（スパナ2丁）
+  else if (what === 'drive') kind = step.progress ? 'hammerRod' : 'hammer';              // 1発目は直接、あとは突き棒ごし
+  if (!kind) return null;
+  const [ms, hit] = TIMING[kind] || [1300, 0.7];
+  return { kind, ms, hit, target };
+}
+
+// その段で見る所。戻り：{ targets: [押す所の名前…], view: 'front'｜'side' }。全体を見る段は null
+const LOCKS = ['lock:link', 'lock:arm'];
+const JOINTS = ['joint:1', 'joint:2'];
+const CHOICE_FOCUS = {
+  gap: LOCKS, nutFeel: LOCKS, recheck: LOCKS, loosen: ['lock:link'], nutCount: ['lock:arm'], nutPos: ['lock:arm'],
+  ringCheck: ['ring'], pick: ['pin:arm'], side: ['pin:arm'], hold: JOINTS, hosePort: JOINTS, chisel: ['chisel'], strike: ['chisel'],
+};
+const CHOICE_SIDE = { grip: ['pin:link'], aim: ['pin:link'], where: ['pin:link'], catch: ['pin:link'] };
+export function focusOf(step) {
+  if (!step) return null;
+  const what = step.id.split(':')[0];
+  const side = what === 'drive' || what === 'insert';
+  if (step.kind === 'tap') return { targets: [step.target, ...Object.keys(step.trap || {})], view: side ? 'side' : 'front' };
+  if (step.kind === 'multi') return { targets: [...step.targets], view: 'front' };
+  if (step.kind === 'free') return { targets: ['pin:' + step.pin], view: 'side' };
+  if (step.kind === 'align') return { targets: ['pin:' + step.pin], view: 'front' };
+  if (step.kind === 'leak') return { targets: [...JOINTS], view: 'front' };
+  if (step.kind === 'choice') {
+    if (CHOICE_FOCUS[step.id]) return { targets: [...CHOICE_FOCUS[step.id]], view: 'front' };
+    if (CHOICE_SIDE[step.id]) return { targets: [...CHOICE_SIDE[step.id]], view: 'side' };
+  }
+  return null;
+}
+
+// 見る点から、視点を決める。points：[[x, y, z], …]（手元の画面の座標。+z が手前）
+// view：'front'（手前の少し右上から）｜'side'（ピンの軸の横から。抜ける・入るのが見える）、close：動作の間（目の前まで寄る）
+const DIRS = { front: [0.32, 0.26, 1], side: [1, 0.32, 0.62] };
+export function frameCam(points, { view = 'front', close = false } = {}) {
+  const n = points.length;
+  const look = [0, 1, 2].map((k) => points.reduce((sum, p) => sum + p[k], 0) / n);
+  const spread = Math.max(0, ...points.map((p) => Math.hypot(p[0] - look[0], p[1] - look[1], p[2] - look[2])));
+  const far = view === 'side' ? 0.35 : 0;                                   // 横からは、突き棒・抜けるピンが入るよう、少し引く
+  const d = (close ? 0.8 + spread * 0.8 : Math.min(2.6, 1.1 + spread * 2.1)) + far;
+  const dir = DIRS[view] || DIRS.front;
+  const len = Math.hypot(...dir);
+  return { pos: look.map((v, k) => v + dir[k] / len * d), look };
+}
+
+// オペへの指示になる選択（声をかけて、動かしてもらう・止めてもらう・確かめてもらう）。このときは、必ず手を挙げる
+const ASKS = { setDown: 'light', lever: 'lock', lockAgain: 'stop', tell: 'tell', relief: 'clear', face: 'ask', nutCount: 'tell', mode: 'ask', chisel: 'press' };
+export const asksOperator = (stepId, optionId) => ASKS[stepId] === optionId;

@@ -31,14 +31,17 @@ export function makePerson({ wear = 0x3d4a5c, vest = 0xf2c21a, helmet = 0xffffff
   dome.scale.set(1, 0.95, 1.08);
   part(root, new THREE.CylinderGeometry(0.15, 0.15, 0.018, 14), mHelmet, 0, 1.712, 0.03);   // つば
 
+  const hang = (s = 0) => { armL.rotation.set(-0.07 * s, 0, -0.3); };
   const person = {
     root,
     arms: { left: armL, right: armR },
+    holding: false,       // 左手に物（バケツ）を提げているか
     // phase：歩いた距離から出す足の振り。amount：0＝立ち止まり、1＝歩いている
     walk(phase, amount) {
       const s = Math.sin(phase) * 0.6 * amount;
       legL.rotation.x = s; legR.rotation.x = -s;
       if (!person.pose) { armL.rotation.x = -s * 0.7; armR.rotation.x = s * 0.7; armL.rotation.z = 0; armR.rotation.z = 0; }
+      if (person.holding && (!person.pose || person.pose === 'raise')) hang(s);
     },
     pose: null,
     // 腕の形：null＝歩きに合わせて振る／'carry'＝前で物を持つ／'raise'＝右手を上げる（合図・声かけ）／'work'＝前へ出す
@@ -48,7 +51,11 @@ export function makePerson({ wear = 0x3d4a5c, vest = 0xf2c21a, helmet = 0xffffff
       else if (name === 'raise') { armL.rotation.set(0, 0, 0); armR.rotation.set(-2.7, 0, -0.15); }
       else if (name === 'work') { armL.rotation.set(-1.25, 0, 0.2); armR.rotation.set(-1.4, 0, -0.2); }
       else { armL.rotation.set(0, 0, 0); armR.rotation.set(0, 0, 0); }
+      if (person.holding && (!name || name === 'raise')) hang();
     },
+    setHolding(on) { person.holding = !!on; person.setPose(person.pose); },
+    // 手（握っている所）の位置。場面の座標で返す
+    handPoint(side = 'left', out = new THREE.Vector3()) { root.updateMatrixWorld(true); return (side === 'left' ? armL : armR).localToWorld(out.set(0, -0.62, 0)); },
     place(x, y, z, facing) { root.position.set(x, y, z); if (facing !== undefined) root.rotation.y = Math.PI - facing; },
   };
   return person;
