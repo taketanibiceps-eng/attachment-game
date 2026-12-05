@@ -3,11 +3,13 @@
 // 場内（重機の模型）では、同じ物を縮めて使う（swapjob.js）。
 // Zフォークの形は、勉強会（2026-04-18）の動画に映っている実物に合わせた：
 //   耳の板2枚（ピン穴2つ・四角い窓・斜めのリブ）→ 円い板 → 旋回の輪 → 本体（上下の板・横の窓・中のシリンダー）→ 付け根のピン2本 → かみ合う爪
-// 油圧ブレーカーは、動画に映っていないので、一般的な形（側板で挟む型）で作った。
+// 油圧ブレーカーは、メーカーの製品写真（小型のシリーズ）の形に合わせた：
+//   大きな取付板2枚（胴に沿った長い四角から、三角に張り出して、先にピン穴2つ。ホースを通す窓）→ 胴を締める締め金（ボルト4本）
+//   → ひとかたまりの四角い胴（通しボルトは無い）→ 取付板から出た胴の先 → チゼル。橙色。メーカーの名前・型式の字は入れない
 
 import * as THREE from '../vendor/three.module.min.js';
 import { wornPaintTexture } from './textures.js';
-import { GEO } from './attgeo.js';
+import { GEO, BREAKER_SHAPE } from './attgeo.js';
 
 const A = GEO.lie.A; const L = GEO.lie.L;
 const Z_FRONT = 0.165; const Z_BACK = -0.2; const PLATE_T = 0.035;      // 耳の板（手前・向こう）の位置と厚み
@@ -168,72 +170,82 @@ export function buildFork(mats) {
 export function buildBreaker(mats) {
   const root = new THREE.Group();
   const add = adder(root);
-  const yc = (A.y + L.y) / 2;                 // 軸の高さ（2つの穴の真ん中）
-  const SEAT = yc - 0.26;                     // 側板の下の縁（りん木に載る）
-  // 側板（2枚）：上の端が耳になり、ピン穴が2つ。ホースの口の所と、フロントヘッドの所は、縁を下げてある
+  const HA = GEO.back.A; const HL = GEO.back.L;
+  const axis = HA.y - BREAKER_SHAPE.axisToArm;        // 胴の軸の高さ
+  const SEAT = axis - BREAKER_SHAPE.backToAxis;       // 取付板の背の縁（りん木に載る）
+  const zc = (Z_FRONT + Z_BACK + PLATE_T) / 2; const wide = Z_FRONT - Z_BACK - PLATE_T;      // 取付板の間
+  const HALF = 0.164;                                 // 胴の太さの半分（四角い断面）
+  const TOP = axis + HALF;                            // 胴の、取付板の先の側の面（寝かせたときの上の面）
+  const X_HEAD = 0.117; const X_CLAMP = -0.843; const X_BODY = -0.9; const X_NOSE = -1.375; const X_TIP = -2.284;
+  // 取付板（2枚）：背の縁（下）は、胴に沿ってまっすぐ。締め金の所から、斜めに上がって、先のアームの穴へ。リンクの穴は、その手前
+  const R = 0.115; const deg = Math.PI / 180;
   const side = new THREE.Shape();
-  side.moveTo(-1.95, yc - 0.12); side.lineTo(-1.75, yc - 0.185); side.lineTo(-1.28, yc - 0.185); side.lineTo(-1.15, SEAT); side.lineTo(-0.34, SEAT);
-  side.absarc(L.x, L.y, 0.13, -140 * Math.PI / 180, 0, false);
-  side.absarc(A.x, A.y, 0.13, -30 * Math.PI / 180, 120 * Math.PI / 180, false);
-  side.lineTo(-0.34, yc + 0.27); side.lineTo(-0.52, yc + 0.27); side.lineTo(-0.58, yc + 0.14); side.lineTo(-0.86, yc + 0.14); side.lineTo(-0.92, yc + 0.27); side.lineTo(-1.15, yc + 0.27);
-  side.lineTo(-1.28, yc + 0.185); side.lineTo(-1.75, yc + 0.185); side.lineTo(-1.95, yc + 0.12); side.closePath();
-  side.holes.push(circle(A.x, A.y, HOLE_R), circle(L.x, L.y, HOLE_R), slot(-1.12, yc - 0.07, -0.74, yc + 0.07, 0.07), circle(-0.3, yc, 0.05));
+  side.moveTo(0.151, SEAT); side.lineTo(X_CLAMP, SEAT); side.lineTo(X_CLAMP, HA.y - 0.696); side.lineTo(-0.69, HA.y - 0.696);
+  side.absarc(HA.x, HA.y, R, 141 * deg, -6 * deg, true);
+  side.lineTo(0.151, SEAT + 0.06); side.closePath();
+  side.holes.push(circle(HA.x, HA.y, HOLE_R), circle(HL.x, HL.y, HOLE_R), circle(-0.004, HA.y - 0.208, 0.02),
+    slot(-0.368, HA.y - 0.705, -0.056, HA.y - 0.545, 0.05),      // ホースを通す窓
+    circle(-0.173, HA.y - 0.96, 0.012), circle(-0.437, HA.y - 1.02, 0.012), circle(-0.48, HA.y - 1.06, 0.012));
   const sideGeo = plateGeo(side, PLATE_T);
   add('sidePlate', sideGeo, mats.plate, 0, 0, Z_FRONT); add('sidePlate', sideGeo, mats.plate, 0, 0, Z_BACK);
-  for (const h of [A, L]) for (const z of [Z_FRONT + PLATE_T + 0.025, Z_BACK - 0.025]) add('boss', tubeGeo(HOLE_R, 0.085, 0.05), mats.plateSide, h.x, h.y, z);
-  const zc = (Z_FRONT + Z_BACK + PLATE_T) / 2; const wide = Z_FRONT - Z_BACK - PLATE_T;      // 側板の間
-  // 取り付けの板（バックヘッドの上）
-  add('mountPlate', new THREE.BoxGeometry(0.04, 0.44, wide), mats.plate, -0.33, yc, zc);
-  // 中の本体：バックヘッド → シリンダー → フロントヘッド。4本の通しボルトで締めてある
-  add('backHead', new THREE.BoxGeometry(0.26, 0.32, wide - 0.01), mats.body, -0.49, yc, zc);
-  add('gasValve', cylY(0.022, 0.05, 10), mats.steel, -0.47, yc + 0.185, zc + 0.04);
-  add('gasCap', cylY(0.03, 0.02, 6), mats.fitting, -0.47, yc + 0.215, zc + 0.04);
-  add('cylinder', new THREE.BoxGeometry(0.63, 0.23, 0.23), mats.body, -0.935, yc, zc);
-  add('frontHead', new THREE.BoxGeometry(0.55, 0.34, wide - 0.01), mats.body, -1.525, yc, zc);
-  add('nose', cylX(0.115, 0.15, 20), mats.body, -1.875, yc, zc);
-  for (const sy of [1, -1]) for (const sz of [1, -1]) {
-    add('throughBolt', cylX(0.022, 0.72, 10), mats.steel, -0.93, yc + sy * 0.135, zc + sz * 0.135);
-    add('throughNut', cylX(0.04, 0.04, 6), mats.steel, -0.345, yc + sy * 0.12, zc + sz * 0.12);
-  }
-  // 側板を締めるボルト（手前と向こうの面）
-  const bolts = [[-0.42, 0.1], [-0.42, -0.1], [-0.56, 0.1], [-0.56, -0.1], [-1.34, 0.115], [-1.34, -0.115], [-1.48, 0.115], [-1.48, -0.115], [-1.72, 0.1], [-1.72, -0.1]];
-  for (const [x, dy] of bolts) for (const z of [Z_FRONT + PLATE_T + 0.012, Z_BACK - 0.012]) add('sideBolt', cylZ(0.033, 0.024, 6), mats.steel, x, yc + dy, z);
-  // チゼル（先の棒）と、止めるピン、グリスの口
-  add('chisel', cylX(0.065, 0.47, 18), mats.steel, -2.185, yc, zc);
-  const tip = new THREE.ConeGeometry(0.065, 0.16, 18); tip.rotateZ(Math.PI / 2);
-  add('chiselTip', tip, mats.steel, -2.5, yc, zc);
-  for (const sy of [1, -1]) add('rodPin', cylZ(0.03, 0.46, 12), mats.dark, -1.6, yc + sy * 0.105, zc);
-  const nipple = { x: -1.42, y: yc + 0.17 + 0.012, z: zc + 0.07 };
+  const outer = (t) => [Z_FRONT + PLATE_T + t / 2, Z_BACK - t / 2];      // 取付板の外の面に、厚み t の物を付ける位置（手前・向こう）
+  for (const h of [HA, HL]) for (const z of outer(0.05)) add('boss', tubeGeo(HOLE_R, 0.085, 0.05), mats.plateSide, h.x, h.y, z);
+  // 上の端の角の出っ張り、上の端のボルト、銘板（字は入れない）
+  add('lug', new THREE.BoxGeometry(0.05, 0.1, wide + PLATE_T * 2), mats.plate, 0.165, SEAT + 0.06, zc);
+  for (const z of outer(0.022)) add('plateBolt', cylZ(0.03, 0.022, 6), mats.dark, -0.169, HA.y - 1.146, z);
+  for (const z of outer(0.006)) add('namePlate', new THREE.BoxGeometry(0.11, 0.26, 0.006), mats.plate, -0.155, HA.y - 0.335, z);
+  // 締め金：取付板の下の端で、胴を締める。ボルト4本ずつ。その先に、胴を巻くつば
+  for (const z of outer(0.022)) add('clamp', new THREE.BoxGeometry(0.2, 0.47, 0.022), mats.plate, -0.735, HA.y - 0.94, z);
+  for (const x of [-0.675, -0.79]) for (const v of [0.77, 1.146]) for (const z of outer(0.022 * 2 + 0.02)) add('clampBolt', cylZ(0.03, 0.02, 6), mats.dark, x, HA.y - v, z);
+  add('collar', new THREE.BoxGeometry(0.05, 0.42, wide + PLATE_T * 2 + 0.03), mats.plate, X_CLAMP - 0.028, axis, zc);
+  // 背の横の板（2枚の取付板をつなぐ）
+  for (const x of [0.06, -0.3, -0.74]) add('backBar', new THREE.BoxGeometry(0.07, 0.03, wide + 0.004), mats.plate, x, SEAT + 0.03, zc);
+  // 胴：ひとかたまりの四角い柱（通しボルトは無い）。頭にふた（中はガス室）と、ガスを入れる口
+  add('body', new THREE.BoxGeometry(X_HEAD - X_BODY, HALF * 2, wide - 0.004), mats.body, (X_HEAD + X_BODY) / 2, axis, zc);
+  add('topCap', new THREE.BoxGeometry(0.03, HALF * 2 - 0.05, wide - 0.06), mats.body, X_HEAD + 0.015, axis, zc);
+  for (const dz of [0.09, -0.09]) add('capBolt', cylX(0.024, 0.018, 6), mats.dark, X_HEAD + 0.038, axis, zc + dz);
+  add('gasValve', cylY(0.02, 0.04, 8), mats.fitting, 0.03, TOP + 0.02, zc - 0.08);
+  // 取付板から出ている、胴の先。チゼルを止めるピンと、グリスの口
+  add('frontHead', new THREE.BoxGeometry(X_BODY - X_NOSE, HALF * 2, wide - 0.004), mats.body, (X_BODY + X_NOSE) / 2, axis, zc);
+  add('nose', cylX(0.088, 0.03, 18), mats.dark, X_NOSE - 0.015, axis, zc);
+  for (const sy of [1, -1]) add('rodPin', cylZ(0.024, wide + 0.02, 12), mats.dark, -1.2, axis + sy * 0.095, zc);
+  const nipple = { x: -1.1, y: TOP + 0.012, z: zc + 0.07 };
   add('nipple', new THREE.SphereGeometry(0.018, 8, 6), mats.brass, nipple.x, nipple.y, nipple.z);
-  // 油圧ホースの口（シリンダーの上。側板の縁を下げた所）
+  // チゼル（先の棒）
+  const CONE = 0.154;
+  add('chisel', cylX(0.065, X_NOSE - (X_TIP + CONE), 18), mats.steel, (X_NOSE + X_TIP + CONE) / 2, axis, zc);
+  const tipGeo = new THREE.ConeGeometry(0.065, CONE, 18); tipGeo.rotateZ(Math.PI / 2);
+  add('chiselTip', tipGeo, mats.steel, X_TIP + CONE / 2, axis, zc);
+  // 油圧ホースの口（取付板の間の、胴の上。窓からのぞける）
   const ports = {};
   for (const i of [1, 2]) {
-    const px = i === 1 ? -0.66 : -0.79;
-    add('portBase', new THREE.BoxGeometry(0.09, 0.03, 0.09), mats.dark, px, yc + 0.13, zc + 0.04);
-    add('port', cylY(0.026, 0.08, 6), mats.fitting, px, yc + 0.185, zc + 0.04);
-    ports[i] = { x: px, y: yc + 0.225, z: zc + 0.04 };
+    const px = i === 1 ? -0.14 : -0.28;
+    add('portBase', new THREE.BoxGeometry(0.09, 0.03, 0.09), mats.dark, px, TOP + 0.015, zc + 0.06);
+    add('port', cylY(0.026, 0.08, 6), mats.fitting, px, TOP + 0.07, zc + 0.06);
+    ports[i] = { x: px, y: TOP + 0.115, z: zc + 0.06 };
   }
   // りん木（地面に置いたまま。ブレーカーを吊っても、動かない）
   const rest = new THREE.Group(); rest.name = 'rest';
   const lay = adder(rest);
-  for (const x of [-0.52, -1.02]) lay('timber', new THREE.BoxGeometry(0.15, SEAT - 0.004, 0.9), mats.wood, x, (SEAT - 0.004) / 2, zc);
+  for (const x of [-0.05, -0.76]) lay('timber', new THREE.BoxGeometry(0.12, SEAT - 0.004, 0.9), mats.wood, x, (SEAT - 0.004) / 2, zc);
 
-  root.userData.holes = { arm: { x: A.x, y: A.y }, link: { x: L.x, y: L.y } };
+  root.userData.holes = { arm: { x: HA.x, y: HA.y }, link: { x: HL.x, y: HL.y } };
   root.userData.ports = ports;
   root.userData.nipple = nipple;
-  root.userData.tip = { x: -2.58, y: yc, z: zc };
+  root.userData.tip = { x: X_TIP, y: axis, z: zc };
+  root.userData.axisY = axis;
   root.userData.seatY = SEAT;
   root.userData.rest = rest;
   return root;
 }
 
-// 使い込んだ塗装の材料（Zフォーク：朱色。ブレーカー：側板はくすんだ青、本体は黒っぽい灰色）
+// 使い込んだ塗装の材料（Zフォーク：朱色。ブレーカー：橙色、ボルトの頭とチゼルは黒っぽい）
 export function attMaterials(version) {
   const lambert = (color) => new THREE.MeshLambertMaterial({ color });
   const worn = (color, wear, seed) => new THREE.MeshLambertMaterial({ map: wornPaintTexture(color, wear, seed) });
   const both = (m) => { const c = m.clone(); c.side = THREE.DoubleSide; return c; };
   const common = { fitting: lambert(0xa39a78), brass: lambert(0xd9b13a), chrome: lambert(0xd3d8dc), mark: lambert(0xe8b10c), wood: lambert(0xc9a46a) };
   if (version === 'fork') { const paint = worn('#bf4a1c', 0.85, 11); return { ...common, paint, paintSide: both(paint), dark: worn('#3b3937', 0.3, 5), steel: worn('#8d9298', 0.3, 3) }; }
-  const plate = worn('#3f5873', 0.7, 23);
-  return { ...common, plate, plateSide: both(plate), body: worn('#34383d', 0.5, 31), dark: lambert(0x2c2e31), steel: worn('#8d9298', 0.4, 3) };
+  const plate = worn('#e2721b', 0.6, 23);
+  return { ...common, plate, plateSide: both(plate), body: worn('#d96c18', 0.75, 31), dark: lambert(0x1f2023), steel: worn('#4d5157', 0.5, 3) };
 }

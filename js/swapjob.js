@@ -8,7 +8,7 @@ import { HOE, HOE_DIM, SWING_B, SPOT_B, STAND, SAFE_SPOT, ik, setLying } from '.
 import { createSwap, USES } from './swap.js';
 import { concreteTexture } from './textures.js';
 import { LINK, linkPin, linkJoint, armTail, boomEnd, dropParts } from './hoelink.js';
-import { GEO, H, layoutOf, REST_TILT, PIN_H, WORLD_SCALE, STRIKE_TILT, standUp } from './attgeo.js';
+import { GEO, H, layoutOf, isLying, REST_TILT, PIN_H, WORLD_SCALE, STRIKE_TILT, standUp } from './attgeo.js';
 import { buildFork, buildBreaker, attMaterials } from './attmodels.js';
 import { focusOf, frameCam, actionOf, asksOperator } from './workview.js';
 
@@ -28,7 +28,8 @@ const CAMS = {
   main: { pos: [1.0, 1.1, 2.1], look: [0.22, 0.7, 0] },
   deep: { pos: [1.3, 1.1, 2.9], look: [0.2, 0.36, 0.1] },      // バケットを置いているとき（下まで入るよう、少し引く）
   lie: { pos: [0.85, 1.2, 2.6], look: [-0.12, 0.62, 0] },
-  stand: { pos: [-2.3, 1.75, 3.3], look: [0.05, 1.45, 0] },      // 立てたブレーカー（重機の側の手前から、全体）      // 寝かせた物（耳の板と、上から下りて来るアーム）
+  back: { pos: [1.15, 1.55, 3.3], look: [-0.2, 0.95, 0] },      // 背を下にして寝かせたブレーカー（高く上がった取付板の先と、上から下りて来るアーム）
+  stand: { pos: [-2.0, 1.7, 3.9], look: [0.4, 1.3, 0] },      // 立てたブレーカー（重機の側の手前から、全体）
 };
 const UP = new THREE.Vector3(0, 1, 0);
 // 重機の形（u・v：ブームの根元から見たアームの先、tilt：アタッチメントの角度、swing：旋回）
@@ -91,11 +92,11 @@ function bar(p0, p1, w, d, mat, z = 0) {
 const shapeOf = (pts) => new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
 
 // 場内に置く、寝かせた物（Zフォーク・油圧ブレーカー）。手元の画面と同じ模型を、重機の模型の大きさに縮めて使う。
-// 原点はアーム側のピン。置いたとき（傾き REST_TILT.lie）に、模型がそのまま寝た姿になる
-function worldAtt(model) {
+// 原点はアーム側のピン。置いたとき（傾き REST_TILT[置き方]）に、模型がそのまま寝た姿になる
+function worldAtt(model, layout) {
   const node = new THREE.Group(); const inner = new THREE.Group();
-  inner.rotation.z = -REST_TILT.lie; inner.scale.setScalar(WORLD_SCALE);
-  model.position.y = -H; inner.add(model); node.add(inner);
+  inner.rotation.z = -REST_TILT[layout]; inner.scale.setScalar(WORLD_SCALE);
+  model.position.y = -GEO[layout].A.y; inner.add(model); node.add(inner);
   node.userData.model = model;
   return node;
 }
@@ -203,10 +204,10 @@ export function createSwapJob(env) {
   const version = flow.job;
   const hosed = version !== 'bucket';           // 油圧ホースと、ボルト・ナットの抜け止めがある版（Zフォーク・ブレーカー）
   // 次のアタッチメントの置き方：バケットは底を置く。Zフォーク・ブレーカーは寝かせて置く（穴の並びと、アームの来る向きが変わる）
-  const layout = layoutOf(version); const lying = layout === 'lie';
+  const layout = layoutOf(version); const lying = isLying(layout);
   const geoOld = SIT; const geoNew = GEO[layout];
   const restTilt = REST_TILT[layout];
-  const P = lying ? { ...POSE, holdB: { ...POSE.holdB, tilt: restTilt }, restB: { ...POSE.restB, v: PIN_H.lie - HOE_DIM.pivotY, tilt: restTilt } } : POSE;
+  const P = lying ? { ...POSE, holdB: { ...POSE.holdB, tilt: restTilt }, restB: { ...POSE.restB, v: PIN_H[layout] - HOE_DIM.pivotY, tilt: restTilt } } : POSE;
   setLying(lying);
   const attMats = lying ? attMaterials(version) : null;
   const S = createSwap(env.seed, version);
@@ -221,10 +222,10 @@ export function createSwapJob(env) {
   root.add(holderB);
   let newNode;
   if (lying) {
-    newNode = worldAtt(version === 'fork' ? buildFork(attMats) : buildBreaker(attMats));
+    newNode = worldAtt(version === 'fork' ? buildFork(attMats) : buildBreaker(attMats), layout);
     // りん木は、地面に置いたまま（吊っても付いて来ない）
     const rest = newNode.userData.model.userData.rest;
-    if (rest) { const base = new THREE.Group(); base.scale.setScalar(WORLD_SCALE); base.position.y = -PIN_H.lie; base.add(rest); holderB.add(base); }
+    if (rest) { const base = new THREE.Group(); base.scale.setScalar(WORLD_SCALE); base.position.y = -PIN_H[layout]; base.add(rest); holderB.add(base); }
   } else {
     // 付け替えるバケット（色を変えて、別の物と分かるようにする）
     newNode = rig.node.clone(true);
@@ -323,7 +324,7 @@ export function createSwapJob(env) {
 
   // アーム（先のボス・リンク・シリンダー・グリスニップル）。置き方ごとに1組作り、今の置き方の組だけを見せる
   function buildArm(g) {
-    const { L, J, Q, DIR, along } = g;
+    const { A, L, J, Q, DIR, along } = g;
     const armGroup = new THREE.Group(); armGroup.visible = false; dio.add(armGroup);
     const linkGroup = new THREE.Group(); armGroup.add(linkGroup);
     const stub = bar(along(0.07), along(2.5), 0.24, 0.26, M.yellow); armGroup.add(stub);
@@ -342,7 +343,7 @@ export function createSwapJob(env) {
     const lb = tube(0.048, 0.08, 0.28, M.steelSide); lb.position.set(L.x, L.y, 0); linkGroup.add(lb);
     const ll = liner(0.28); ll.position.set(L.x, L.y, 0); linkGroup.add(ll);
     // グリスニップル（4か所）。底を置く物：ボスの上（耳の間）。寝かせた物：耳の板の外のボスの上と、リンクの継ぎ目の手前の面（板に隠れない所）
-    const lie = g === GEO.lie;
+    const lie = g !== GEO.sit;
     const NIP = {
       'nip:1': { x: A.x, y: A.y + (lie ? 0.088 : 0.1), z: lie ? 0.225 : 0.07, g: armGroup }, 'nip:2': { x: L.x, y: L.y + (lie ? 0.088 : 0.085), z: lie ? 0.225 : 0.07, g: linkGroup },
       'nip:3': { x: J.x, y: J.y + 0.04, z: lie ? 0.185 : 0.07, g: armGroup }, 'nip:4': { x: Q.x, y: Q.y + 0.04, z: lie ? 0.185 : 0.07, g: armGroup },
@@ -599,10 +600,11 @@ export function createSwapJob(env) {
       const k = i - 1;
       const loose = curve(version === 'fork'
         ? [b, V(b.x - 0.02, b.y + 0.03, 0.5), V(b.x - 0.12 + 0.1 * k, 0.15, 0.72), V(b.x - 0.25 + 0.2 * k, 0.03, 0.95 + 0.06 * k)]
-        : [b, V(b.x, b.y + 0.1, 0.12), V(b.x - 0.03, b.y + 0.03, 0.3), V(b.x - 0.06, 0.3, 0.44), V(b.x - 0.12 + 0.14 * k, 0.03, 0.62 + 0.07 * k)]);
+        // ブレーカー：口は、取付板の間の胴の上。板の間を上がり、斜めの縁を越えて、手前へ垂らしてある
+        : [b, V(b.x - 0.05, b.y + 0.25, 0.06), V(-0.45, 1.02, 0.12), V(-0.62, 0.8, 0.3), V(-0.7 - 0.05 * k, 0.3, 0.42), V(-0.74 + 0.12 * k, 0.03, 0.6 + 0.07 * k)]);
       const on = curve(version === 'fork'
         ? [b, V(b.x - 0.04, b.y + 0.06, 0.52), V(-0.5 + 0.06 * k, 0.62, 0.5), V(-0.44 + 0.04 * k, 1.05, 0.36), V(end.x - 0.07, end.y - 0.22, 0.27), end]
-        : [b, V(b.x, b.y + 0.18, 0.1), V(-0.52 + 0.04 * k, 1.0, 0.26), V(end.x - 0.08, end.y - 0.2, 0.25), end]);
+        : [b, V(b.x - 0.03, b.y + 0.22, 0.06), V(-0.42 - 0.05 * k, 1.12, 0.1), V(end.x - 0.16, end.y - 0.32, 0.22), end]);
       on.castShadow = true; loose.castShadow = true;
       dio.add(loose, on);
       const drip = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), M.oil); drip.position.set(jp.x - g.DIR.x * 0.03, jp.y - 0.07, 0.19); drip.scale.y = 1.5; armGroup.add(drip);
@@ -935,7 +937,7 @@ export function createSwapJob(env) {
       // どの作業も、目の前に視点が来る：動作の間はその所へ寄り、ふだんは、その段で押す所・確かめる所を正面に入れる
       const f = shot ? null : focusOf(S.step);
       const up = stoodUp && isInstall();
-      const c = shot ? frameCam(shot.frame, { view: shot.view, close: true }) : up ? CAMS.stand : f ? frameCam(f.targets.map(spotAt), { view: f.view }) : drop ? CAMS.deep : lying && isInstall() ? CAMS.lie : CAMS.main;
+      const c = shot ? frameCam(shot.frame, { view: shot.view, close: true }) : up ? CAMS.stand : f ? frameCam(f.targets.map(spotAt), { view: f.view }) : drop ? CAMS.deep : lying && isInstall() ? CAMS[layout] : CAMS.main;
       return { pos: [VIEW_AT.x + c.pos[0], c.pos[1], VIEW_AT.z + c.pos[2]], look: [VIEW_AT.x + c.look[0], c.look[1], VIEW_AT.z + c.look[2]] };
     },
     // 吹き出しを出す所（手元の画面）

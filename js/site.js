@@ -133,8 +133,9 @@ export function buildSite(props = new Map()) {
     // ブレーカー（寝かせてある。取り付けに使う物と同じ模型を、場内の大きさに縮めて、りん木の上に載せる）
     {
       const k = buildBreaker(attMaterials('breaker')); const size = WORLD_SCALE * HOE.scale;
-      k.scale.setScalar(size); k.position.set(s.cx + 0.78, 0.1 - k.userData.seatY * size, s.cz - 0.55);
+      k.scale.setScalar(size); k.position.set(s.cx + 0.47, 0.1 - k.userData.seatY * size, s.cz - 0.55);
       g.add(k);
+      box(0.12, 0.148, 0.5, M.wood, s.cx - 0.18, 0.074, s.cz - 0.55);      // 胴の先の下の、かい物
     }
     // 幅の狭いバケット
     box(0.7, 0.55, 0.45, M.rust, s.cx - 0.3, 0.38, s.cz + 0.5, true);
