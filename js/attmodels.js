@@ -9,11 +9,11 @@
 
 import * as THREE from '../vendor/three.module.min.js';
 import { wornPaintTexture } from './textures.js';
-import { GEO, BREAKER_SHAPE } from './attgeo.js';
+import { GEO, BREAKER_SHAPE, EAR, BUSH, SHIM, SEAT } from './attgeo.js';
 
 const A = GEO.lie.A; const L = GEO.lie.L;
 const Z_FRONT = 0.165; const Z_BACK = -0.2; const PLATE_T = 0.035;      // 耳の板（手前・向こう）の位置と厚み
-const HOLE_R = 0.047;
+const HOLE_R = EAR.hole;                      // 耳の穴は、ブッシュ差込口（ピンより大きい）
 
 const shapeOf = (pts) => new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
 const circle = (x, y, r) => { const p = new THREE.Path(); p.absarc(x, y, r, 0, Math.PI * 2, true); return p; };
@@ -36,6 +36,21 @@ const tubeGeo = (r0, r1, len) => {
 const cylX = (r, len, seg = 20) => { const g = new THREE.CylinderGeometry(r, r, len, seg); g.rotateZ(Math.PI / 2); return g; };
 const cylY = (r, len, seg = 20) => new THREE.CylinderGeometry(r, r, len, seg);
 const cylZ = (r, len, seg = 20) => { const g = new THREE.CylinderGeometry(r, r, len, seg); g.rotateX(Math.PI / 2); return g; };
+
+// ピン穴のまわりの部品（attgeo.js の「ピンまわりの作り」）：つば付きのブッシュ（耳の穴に入る。つばは内側）・シム・向こうの耳の外の座。
+// c：穴の中心。mats：{ bush, shim, seat }。戻り：部品の並び（軸は z）
+export function pinSeatParts(c, mats) {
+  const list = [];
+  const put = (name, geo, mat, z) => { const m = new THREE.Mesh(geo, mat); m.name = name; m.position.set(c.x, c.y, z); m.castShadow = true; list.push(m); };
+  for (const s of [1, -1]) {
+    const len = EAR.t + (s < 0 ? SEAT.t : 0);
+    put('bush', tubeGeo(BUSH.r0, BUSH.r1, len), mats.bush, s * (EAR.in + len / 2));
+    put('bushFlange', tubeGeo(BUSH.r0, BUSH.flange.r, BUSH.flange.t), mats.bush, s * (EAR.in - BUSH.flange.t / 2));
+    put('shim', tubeGeo(SHIM.r0, SHIM.r1, SHIM.t), mats.shim, s * (EAR.in - BUSH.flange.t - SHIM.t / 2));
+  }
+  put('pinSeat', tubeGeo(BUSH.r1, SEAT.r, SEAT.t), mats.seat, -(EAR.in + EAR.t + SEAT.t / 2));
+  return list;
+}
 
 function adder(parent) {
   return (name, geo, mat, x = 0, y = 0, z = 0) => {
@@ -80,7 +95,7 @@ export function buildFork(mats) {
   ear.holes.push(circle(a.x, a.y, HOLE_R), circle(l.x, l.y, HOLE_R), slot(0.16, 0.0, 0.31, 0.16, 0.03));
   const earGeo = plateGeo(ear, PLATE_T);
   add('earPlate', earGeo, mats.paint, 0, 0, Z_FRONT); add('earPlate', earGeo, mats.paint, 0, 0, Z_BACK);
-  for (const h of [a, l]) for (const z of [Z_FRONT + PLATE_T + 0.025, Z_BACK - 0.025]) add('boss', tubeGeo(HOLE_R, 0.085, 0.05), mats.paintSide, h.x, h.y, z);
+  for (const h of [a, l]) flip.add(...pinSeatParts(h, { bush: mats.bush, shim: mats.shim, seat: mats.paintSide }));
   // 斜めのリブ（板の外の面）
   const ribs = [[[0.09, 0.22], [0.37, 0.3]], [[0.09, -0.27], [0.24, -0.31]], [[0.33, 0.1], [0.42, -0.1]]];
   for (const [p0, p1] of ribs) for (const z of [Z_FRONT + PLATE_T + 0.011, Z_BACK - 0.011]) add('rib', ribGeo(p0, p1, 0.045, 0.022), mats.paint, 0, 0, z);
@@ -189,7 +204,7 @@ export function buildBreaker(mats) {
   const sideGeo = plateGeo(side, PLATE_T);
   add('sidePlate', sideGeo, mats.plate, 0, 0, Z_FRONT); add('sidePlate', sideGeo, mats.plate, 0, 0, Z_BACK);
   const outer = (t) => [Z_FRONT + PLATE_T + t / 2, Z_BACK - t / 2];      // 取付板の外の面に、厚み t の物を付ける位置（手前・向こう）
-  for (const h of [HA, HL]) for (const z of outer(0.05)) add('boss', tubeGeo(HOLE_R, 0.085, 0.05), mats.plateSide, h.x, h.y, z);
+  for (const h of [HA, HL]) root.add(...pinSeatParts(h, { bush: mats.bush, shim: mats.shim, seat: mats.plateSide }));
   // 上の端の角の出っ張り、上の端のボルト、銘板（字は入れない）
   add('lug', new THREE.BoxGeometry(0.05, 0.1, wide + PLATE_T * 2), mats.plate, 0.165, SEAT + 0.06, zc);
   for (const z of outer(0.022)) add('plateBolt', cylZ(0.03, 0.022, 6), mats.dark, -0.169, HA.y - 1.146, z);
@@ -251,7 +266,8 @@ export function attMaterials(version) {
   const lambert = (color) => new THREE.MeshLambertMaterial({ color });
   const worn = (color, wear, seed) => new THREE.MeshLambertMaterial({ map: wornPaintTexture(color, wear, seed) });
   const both = (m) => { const c = m.clone(); c.side = THREE.DoubleSide; return c; };
-  const common = { fitting: lambert(0xa39a78), brass: lambert(0xd9b13a), chrome: lambert(0xd3d8dc), mark: lambert(0xe8b10c), wood: lambert(0xc9a46a) };
+  const common = { fitting: lambert(0xa39a78), brass: lambert(0xd9b13a), chrome: lambert(0xd3d8dc), mark: lambert(0xe8b10c), wood: lambert(0xc9a46a),
+    bush: both(lambert(0x3d4146)), shim: both(lambert(0xcfd4d8)) };
   if (version === 'fork') { const paint = worn('#bf4a1c', 0.85, 11); return { ...common, paint, paintSide: both(paint), dark: worn('#3b3937', 0.3, 5), steel: worn('#8d9298', 0.3, 3) }; }
   const plate = worn('#e2721b', 0.6, 23);
   return { ...common, plate, plateSide: both(plate), body: worn('#d96c18', 0.75, 31), dark: lambert(0x1f2023), steel: worn('#4d5157', 0.5, 3) };

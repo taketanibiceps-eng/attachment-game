@@ -44,11 +44,12 @@ export function focusOf(step) {
   if (step.id === 'ringOn') return { targets: ['ring', 'pin:arm'], view: 'top' };
   if (step.id === 'bring') return { targets: ['pin:arm'], view: 'top' };
   // ゴムパッキンを外す段：耳の板の間なので、上からのぞく
-  if (step.kind === 'tap') return { targets: [step.target, ...Object.keys(step.trap || {})], view: side ? 'side' : step.id === 'ringOff' ? 'top' : 'front' };
+  // ピンを入れる段：ピンは、頭のある側（向こう＝重機の左）から入れる。向こう側へ回って見る
+  if (step.kind === 'tap') return { targets: [step.target, ...Object.keys(step.trap || {})], view: what === 'insert' ? 'far' : side ? 'side' : step.id === 'ringOff' ? 'top' : 'front' };
   // グリスを入れる段：口は、耳の板の間のボスに付いている。後ろ（重機と反対の側）の上から、全体を見る
   if (step.kind === 'multi') return { targets: [...step.targets], view: step.id === 'grease' ? 'rear' : 'front' };
   if (step.kind === 'free') return { targets: ['pin:' + step.pin], view: 'side' };
-  if (step.kind === 'align') return { targets: ['pin:' + step.pin], view: 'front' };
+  if (step.kind === 'align') return { targets: ['pin:' + step.pin], view: 'far' };                // 穴を合わせる：ピンを入れる側（向こう）から見る
   if (step.kind === 'leak') return { targets: [...JOINTS], view: 'front' };
   if (step.kind === 'choice') {
     if (CHOICE_FOCUS[step.id]) return { targets: [...CHOICE_FOCUS[step.id]], view: 'front' };
@@ -59,14 +60,15 @@ export function focusOf(step) {
 
 // 見る点から、視点を決める。points：[[x, y, z], …]（手元の画面の座標。+z が手前）
 // view：'front'（手前の少し右上から）｜'side'（ピンの軸の横から。抜ける・入るのが見える）｜'top'（上からのぞく。耳の板の間が見える）、close：動作の間（目の前まで寄る）
-const DIRS = { front: [0.32, 0.26, 1], side: [1, 0.32, 0.62], top: [0.3, 1, 0.7], machine: [-1, 0.2, 0.75], rear: [1, 0.62, 0.42] };      // machine：重機の側の手前から（立てたブレーカーの、重機の側の面を見る）
+// far：向こう側（重機の左。ピンの頭のある側）の少し上から
+const DIRS = { front: [0.32, 0.26, 1], side: [1, 0.32, 0.62], top: [0.3, 1, 0.7], machine: [-1, 0.2, 0.75], rear: [1, 0.62, 0.42], far: [0.32, 0.26, -1] };      // machine：重機の側の手前から（立てたブレーカーの、重機の側の面を見る）
 // dir：向きを、じかに決めるとき（グリスの口。口ごとに、見える向きが違う）
 export function frameCam(points, { view = 'front', close = false, dir: own = null } = {}) {
   const n = points.length;
   const look = [0, 1, 2].map((k) => points.reduce((sum, p) => sum + p[k], 0) / n);
   const spread = Math.max(0, ...points.map((p) => Math.hypot(p[0] - look[0], p[1] - look[1], p[2] - look[2])));
   const far = view === 'side' ? 0.35 : 0;                                   // 横からは、突き棒・抜けるピンが入るよう、少し引く
-  const d = (close ? 0.8 + spread * 0.8 : Math.min(2.6, 1.1 + spread * 2.1)) + far;
+  const d = (close ? 1.0 + spread * 0.8 : Math.min(2.6, 1.1 + spread * 2.1)) + far;      // 長さ1は、実物の約0.6m
   const dir = own || DIRS[view] || DIRS.front;
   const len = Math.hypot(...dir);
   return { pos: look.map((v, k) => v + dir[k] / len * d), look };

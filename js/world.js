@@ -5,10 +5,19 @@ export const SITE = { x0: -20, x1: 20, z0: -15, z1: 15 };
 export const BODY = 0.35;                                             // 人の体の半径
 export const REACH = 1.8;                                             // 相手に届く距離
 
-// バックホウ。前は東（+x）。scale：模型（3トン級）を大きく見せる倍率。radius：作業半径（動いている間は入らない）
-export const HOE = { x: 6.0, z: 0.0, radius: 6.0, scale: 1.4 };
+// バックホウ。前は東（+x）。scale：模型（3トン級の形）を、中型（7〜8tクラス。0.25〜0.28m3）の大きさにする倍率。radius：作業半径（動いている間は入らない）
+// 2026-12-05 の指示：「重機のサイズは中型（7t〜13tクラス）。全幅 約2.2〜2.5m、全長 約6.0〜7.3m」
+export const HOE = { x: 6.0, z: 0.0, radius: 6.4, scale: 1.5 };
 // 模型の寸法（模型の単位）。pivot＝ブームの根元、rest＝アタッチメントを地面に置いたときのアームの先
 export const HOE_DIM = { pivotX: 0.55, pivotY: 0.98, pivotZ: 0.25, boom: 2.4, arm: 1.3, restU: 2.6, pinH: 0.47, restAngle: -2.464 };
+// 車体の大きさ（模型の単位。模型を測った値）。width＝全幅（クローラの外）、tail＝旋回の中心から後ろの端まで、height＝運転席の屋根まで
+export const HOE_BODY = { width: 1.571, tail: 1.05, height: 2.4 };
+// 実物の大きさ（m）。全長は、アームをたたんだ運ぶときの姿の、およその長さ（後ろの端 → ブームの先）
+export function hoeSize() {
+  const elbow = HOE_DIM.arm + 0.3;                                    // たたんだときの、ブームの先の高さ
+  const front = HOE_DIM.pivotX + Math.sqrt(HOE_DIM.boom ** 2 - (elbow - HOE_DIM.pivotY) ** 2) + 0.15;
+  return { width: HOE_BODY.width * HOE.scale, length: (HOE_BODY.tail + front) * HOE.scale, height: HOE_BODY.height * HOE.scale };
+}
 export const SWING_B = 0.75;                                          // 次のアタッチメントを置いてある向き（旋回の角度。＋は北寄り）
 
 // 旋回 swing のとき、アームの先（ピン）が地面のどこの真上に来るか。u＝ブームの根元から前へ出した長さ（模型の単位）
@@ -56,7 +65,7 @@ export const BLOCKS = [
   { id: 'flexbags', x0: 15.1, x1: 17.3, z0: -13.2, z1: -11.1 },
   { id: 'drums', x0: -18.95, x1: -17.65, z0: 10.7, z1: 11.9 },
   { id: 'spare', x0: 13.4, x1: 16.6, z0: -8.6, z1: -6.4 },                 // 予備のアタッチメント置き場
-  { id: 'hoe', x0: HOE.x - 1.8, x1: HOE.x + 1.7, z0: HOE.z - 1.25, z1: HOE.z + 1.25 },
+  { id: 'hoe', x0: HOE.x - 1.93, x1: HOE.x + 1.82, z0: HOE.z - 1.34, z1: HOE.z + 1.34 },
   { id: 'attachA', x0: SPOT_A.x - 0.75, x1: SPOT_A.x + 0.45, z0: SPOT_A.z - 0.5, z1: SPOT_A.z + 0.5 },
   { id: 'attachB', x0: SPOT_B.x - 0.7, x1: SPOT_B.x + 0.55, z0: SPOT_B.z - 0.65, z1: SPOT_B.z + 0.65 },
 ];

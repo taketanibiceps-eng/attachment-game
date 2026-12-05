@@ -174,7 +174,7 @@ async function boot() {
   // 元請け（不安全行動が3回になると、赤い顔で走ってくる）
   const boss = person({ vest: 0x2456a6, wear: 0x2456a6, helmet: 0xffffff, skin: 0xd02a1e }, { vest: 0x2456a6, wear: 0x2456a6, helmet: 0xffffff });
   boss.root.visible = false; boss.root.scale.setScalar(1.06);
-  // バックホウ（模型は3トン級。大きく見せる）
+  // バックホウ（模型は3トン級の形。中型の大きさにして置く）
   const hoeRoot = models.hoe || fallbackHoe();
   hoeRoot.position.set(HOE.x, 0, HOE.z); hoeRoot.scale.setScalar(HOE.scale);
   scene.add(player.root, foreman.root, partner.root, opeMan.root, hoeRoot, boss.root);
@@ -231,7 +231,7 @@ async function boot() {
     if (who === 'player') return scene.screenOf(walker.pos.x, 2.05, walker.pos.z);
     if (who === 'foreman') return scene.screenOf(foreman.root.position.x, 2.05, foreman.root.position.z);
     if (who === 'boss') return scene.screenOf(boss.root.position.x, 2.2, boss.root.position.z);
-    if (who === 'hoe' || (who === 'ope' && ope.aboard)) return scene.screenOf(HOE.x, 3.9, HOE.z);
+    if (who === 'hoe' || (who === 'ope' && ope.aboard)) return scene.screenOf(HOE.x, 4.1, HOE.z);
     const n = who === 'ope' ? ope : mate;
     const p = scene.screenOf(n.x, 2.05, n.z);
     if (p.behind || p.x < rect.left || p.x > rect.right) return { x: rect.right - 120, y: rect.top + rect.height * 0.5 };
