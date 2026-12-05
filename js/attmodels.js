@@ -208,9 +208,16 @@ export function buildBreaker(mats) {
   // 取付板から出ている、胴の先。チゼルを止めるピンと、グリスの口
   add('frontHead', new THREE.BoxGeometry(X_BODY - X_NOSE, HALF * 2, wide - 0.004), mats.body, (X_BODY + X_NOSE) / 2, axis, zc);
   add('nose', cylX(0.088, 0.03, 18), mats.dark, X_NOSE - 0.015, axis, zc);
-  for (const sy of [1, -1]) add('rodPin', cylZ(0.024, wide + 0.02, 12), mats.dark, -1.2, axis + sy * 0.095, zc);
-  const nipple = { x: -1.1, y: TOP + 0.012, z: zc + 0.07 };
-  add('nipple', new THREE.SphereGeometry(0.018, 8, 6), mats.brass, nipple.x, nipple.y, nipple.z);
+  // チゼルを止めるピンは1本。ホースの口と同じ面（寝かせたときの上の面）から、チゼルの横を通って反対の面へ抜ける。頭に、抜け止めの輪。
+  // グリスの口は、その面の、ピンのすぐ横（ピンと反対の側で、少し胴の側）。メーカーの取扱説明書の構造図・グリスの入れ方の図から。
+  // 位置は、図を測った比（胴の太さを1として、胴の先からピンまで 0.76・口まで 1.0。真ん中から横へ、ピン 0.28・口 0.26）
+  const W = wide - 0.004;
+  const PIN_X = X_NOSE + 0.76 * W;
+  add('rodPin', cylY(0.024, HALF * 2 + 0.024, 12), mats.dark, PIN_X, axis, zc - 0.28 * W);
+  add('rodPinRing', cylY(0.038, 0.008, 14), mats.steel, PIN_X, TOP + 0.004, zc - 0.28 * W);
+  const nipple = { x: X_NOSE + 1.0 * W, y: TOP + 0.012, z: zc + 0.26 * W };
+  add('nippleSeat', cylY(0.02, 0.008, 6), mats.steel, nipple.x, TOP + 0.004, nipple.z);
+  add('nipple', new THREE.SphereGeometry(0.014, 8, 6), mats.brass, nipple.x, nipple.y, nipple.z);
   // チゼル（先の棒）
   const CONE = 0.154;
   add('chisel', cylX(0.065, X_NOSE - (X_TIP + CONE), 18), mats.steel, (X_NOSE + X_TIP + CONE) / 2, axis, zc);

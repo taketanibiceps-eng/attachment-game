@@ -52,6 +52,28 @@ export const GEO = {
   back: geo(100 * Math.PI / 180, backL, meet(backL, hyp(lie.L, lie.J), backQ, hyp(lie.Q, lie.J), 1), AB, { joint: [0.7, 1.0], valve: [1.3, 1.55] }),
 };
 
+// ---- グリスの口（グリスニップル）4か所 ----
+// 勉強会の動画（全体実演 12:04〜13:10、撮りっぱなし 5:16〜7:00）で、実物を見て決めた：
+//   アームの先のボス（アーム側のピンが通る筒）の両端に1つずつ。アームと耳の板のすき間の、アームの付け根のすぐ横
+//   リンクのボス（リンク側のピンが通る筒）の両端寄りに1つずつ。リンクの外の面（アームと反対の側）
+// 機種によっては、ボスの真ん中に1つの物もある（講師の話）。ゲームは、動画の重機の形にした
+// ボスの太さ（r）と、長さの半分（half）。stubHalf：アームの厚みの半分（ボスは、アームより両側へ出ている）
+export const BOSS = { arm: { r: 0.098, half: 0.155 }, link: { r: 0.08, half: 0.14 }, stubHalf: 0.1 };
+const ARM_NIP_TURN = 20 * Math.PI / 180;      // アームの伸びる向きから、シリンダーの側へ回した所
+export function nipplesOf(g) {
+  const { A: a, L: l, J: j, angle } = g;
+  const na = { x: Math.cos(angle - ARM_NIP_TURN), y: Math.sin(angle - ARM_NIP_TURN) };
+  const len = Math.hypot(j.x - l.x, j.y - l.y); const lj = { x: (j.x - l.x) / len, y: (j.y - l.y) / len };
+  let nl = { x: lj.y, y: -lj.x };                                      // リンクに直角
+  if (nl.x * (a.x - l.x) + nl.y * (a.y - l.y) > 0) nl = { x: -nl.x, y: -nl.y };      // アームと反対の側
+  const at = (c, r, n, z, on) => ({ x: c.x + n.x * r, y: c.y + n.y * r, z, n, on });
+  const za = (BOSS.stubHalf + BOSS.arm.half) / 2; const zl = 0.085;
+  return {
+    'nip:1': at(a, BOSS.arm.r, na, za, 'arm'), 'nip:2': at(a, BOSS.arm.r, na, -za, 'arm'),
+    'nip:3': at(l, BOSS.link.r, nl, zl, 'link'), 'nip:4': at(l, BOSS.link.r, nl, -zl, 'link'),
+  };
+}
+
 export const layoutOf = (version) => (version === 'bucket' ? 'sit' : version === 'breaker' ? 'back' : 'lie');
 export const isLying = (layout) => layout !== 'sit';
 
