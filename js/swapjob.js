@@ -454,7 +454,7 @@ export function createSwapJob(env) {
   const gunBody = new THREE.Group(); gun.add(gunBody);
   const gunLever = new THREE.Group(); gunLever.position.set(0, 0.036, 0); gunBody.add(gunLever);
   const GUN_B = new THREE.Vector3(0.9, 0.3, 0.25).normalize();      // 胴の向き（画面の右・上・手前で）
-  const GUN_L = new THREE.Vector3(0, 1, 0).addScaledVector(GUN_B, -GUN_B.y).normalize();      // レバーの側
+  const GUN_L = new THREE.Vector3(0, -1, 0).addScaledVector(GUN_B, GUN_B.y).normalize();      // レバーの側（筒の下。ネットの動画の持ち方）
   const GUN_K = new THREE.Vector3().crossVectors(GUN_B, GUN_L);
   {
     // 胴の中の向き：x＝胴の先から後ろへ、y＝レバーの側
@@ -464,8 +464,8 @@ export function createSwapJob(env) {
     stick(gunBody, [0.3, 0, 0], [0.312, 0, 0], 0.032, M.dark);                           // 筒の尻
     stick(gunBody, [0.312, 0, 0], [0.37, 0, 0], 0.005, M.steel); stick(gunBody, [0.37, -0.02, 0], [0.37, 0.02, 0], 0.007, M.steel);      // 押し棒
     stick(gunLever, [0, 0, 0], [0.19, 0.07, 0], 0.008, M.dark); stick(gunLever, [0.19, 0.07, 0], [0.29, 0.107, 0], 0.013, M.dark);         // レバー
-    armAt(gunBody, [0.17, -0.01, 0], local([0.1, -0.62, 0.7]));                          // 胴を持つ手（左）
-    armAt(gunLever, [0.245, 0.092, 0], local([0.5, -0.5, 0.6]));                         // レバーを握る手（右）
+    armAt(gunBody, [0.09, -0.012, 0], local([-0.25, -0.5, 0.8]));                        // 筒の頭のすぐ後ろを持つ手
+    armAt(gunLever, [0.245, 0.092, 0], local([0.45, -0.55, 0.6]));                       // レバーを握る手
   }
   let gunParts = [];
   // 口の先 tip へ、向き n でかぶせ、見ている向き c に合わせて胴を置く。戻り：視点に入れる点と、離れる向き
@@ -474,13 +474,15 @@ export function createSwapJob(env) {
     const basis = new THREE.Matrix4().makeBasis(right, up, c);
     const b = GUN_B.clone().applyMatrix4(basis);
     const head = tip.clone().addScaledVector(n, 0.13).addScaledVector(right, 0.2).addScaledVector(up, 0.03).addScaledVector(c, 0.1);
+    head.y = Math.max(head.y, 0.2 - drop);                                             // 下を向いた口でも、胴は地面より上で持つ
     return { tip, n, basis, b, head, frame: [tip.toArray(), head.clone().addScaledVector(b, 0.1).toArray()], back: n.clone().multiplyScalar(0.12).addScaledVector(c, 0.04) };
   }
   function aimGun(pose) {
     for (const m of gunParts) { gun.remove(m); m.geometry.dispose(); }
     const { tip, n, b, head } = pose; const at = (k) => tip.clone().addScaledVector(n, k);
     const end = at(0.075); const mouth = head.clone().addScaledVector(b, -0.035);
-    const hose = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CubicBezierCurve3(end, at(0.19), mouth.clone().addScaledVector(b, -0.12), mouth), 24, 0.007, 8), M.hose); hose.castShadow = true; gun.add(hose);
+    const bend = at(0.19); bend.y = Math.max(bend.y, 0.03 - drop);                    // ホースは、地面にもぐらない
+    const hose = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CubicBezierCurve3(end, bend, mouth.clone().addScaledVector(b, -0.12), mouth), 24, 0.007, 8), M.hose); hose.castShadow = true; gun.add(hose);
     gunParts = [stick(gun, at(-0.012).toArray(), at(0.045).toArray(), 0.013, M.steel), stick(gun, at(0.045).toArray(), end.toArray(), 0.007, M.steel), hose];      // 口金・口金の首・ホース
     gunBody.position.copy(head);
     gunBody.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(GUN_B, GUN_L, GUN_K).premultiply(pose.basis));

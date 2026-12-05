@@ -78,7 +78,8 @@ export function greaseViews(n, side = 1) {
   const base = Math.atan2(n.y, n.x);
   // はじめは、少し斜めから（真正面だと、口金が点にしか見えない）。次に真正面、だめなら大きく回る
   const pair = (m) => (Math.sin(base + m) >= Math.sin(base - m) ? [m, -m] : [-m, m]);      // 上へ回るほうを先に
-  const turns = [...pair(0.45), 0, ...pair(0.85), ...pair(1.15)];
+  // 終わりの2組は、口の真横・少し裏から（真下を向いた口を、地面より上から横にのぞくとき）
+  const turns = [...pair(0.45), 0, ...pair(0.85), ...pair(1.15), ...pair(1.5), ...pair(1.85)];
   const list = [];
   for (const t of turns) for (const lean of [0.4, 0.65, 0.2]) {
     const d = [Math.cos(base + t), Math.sin(base + t), lean * side]; const len = Math.hypot(...d);

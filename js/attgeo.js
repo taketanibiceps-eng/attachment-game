@@ -55,17 +55,22 @@ export const GEO = {
 // ---- グリスの口（グリスニップル）4か所 ----
 // 勉強会の動画（全体実演 12:04〜13:10、撮りっぱなし 5:16〜7:00）で、実物を見て決めた：
 //   アームの先のボス（アーム側のピンが通る筒）の両端に1つずつ。アームと耳の板のすき間の、アームの付け根のすぐ横
-//   リンクのボス（リンク側のピンが通る筒）の両端寄りに1つずつ。リンクの外の面（アームと反対の側）
+//   リンクのボス（リンク側のピンが通る筒）の両端寄りに1つずつ。ボスの下の面（リンクの板が出て行く向きの反対）の、外寄り。
+//   底を置いたバケットでは、後ろ（重機と反対の側）の下を向く。下・後ろからさす
+// ネットの動画（同じ中型の重機のグリスアップ）でも、同じ位置：アームの口は、アームの付け根の肩。リンクの口は、ボスの下の面
+// 小さい重機には、ボスではなく、ピンの端の真ん中に口がある型もある（ゲームは、ボスに口がある型）
 // 機種によっては、ボスの真ん中に1つの物もある（講師の話）。ゲームは、動画の重機の形にした
 // ボスの太さ（r）と、長さの半分（half）。stubHalf：アームの厚みの半分（ボスは、アームより両側へ出ている）
 export const BOSS = { arm: { r: 0.098, half: 0.155 }, link: { r: 0.08, half: 0.14 }, stubHalf: 0.1 };
 const ARM_NIP_TURN = 20 * Math.PI / 180;      // アームの伸びる向きから、シリンダーの側へ回した所
+const LINK_NIP_TURN = 30 * Math.PI / 180;     // リンクの板の反対側（ボスの下の面）から、外（アームと反対の側）へ回した所
 export function nipplesOf(g) {
   const { A: a, L: l, J: j, angle } = g;
   const na = { x: Math.cos(angle - ARM_NIP_TURN), y: Math.sin(angle - ARM_NIP_TURN) };
   const len = Math.hypot(j.x - l.x, j.y - l.y); const lj = { x: (j.x - l.x) / len, y: (j.y - l.y) / len };
-  let nl = { x: lj.y, y: -lj.x };                                      // リンクに直角
-  if (nl.x * (a.x - l.x) + nl.y * (a.y - l.y) > 0) nl = { x: -nl.x, y: -nl.y };      // アームと反対の側
+  let side = { x: lj.y, y: -lj.x };                                    // リンクに直角
+  if (side.x * (a.x - l.x) + side.y * (a.y - l.y) > 0) side = { x: -side.x, y: -side.y };      // アームと反対の側
+  const nl = { x: -lj.x * Math.cos(LINK_NIP_TURN) + side.x * Math.sin(LINK_NIP_TURN), y: -lj.y * Math.cos(LINK_NIP_TURN) + side.y * Math.sin(LINK_NIP_TURN) };
   const at = (c, r, n, z, on) => ({ x: c.x + n.x * r, y: c.y + n.y * r, z, n, on });
   const za = (BOSS.stubHalf + BOSS.arm.half) / 2; const zl = 0.085;
   return {
