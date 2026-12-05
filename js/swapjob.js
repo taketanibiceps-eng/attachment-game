@@ -4,35 +4,31 @@
 
 import * as THREE from '../vendor/three.module.min.js';
 import * as T from './text.js';
-import { HOE, HOE_DIM, SWING_B, SPOT_B, STAND, SAFE_SPOT, ik } from './world.js';
+import { HOE, HOE_DIM, SWING_B, SPOT_B, STAND, SAFE_SPOT, ik, setLying } from './world.js';
 import { createSwap, USES } from './swap.js';
 import { concreteTexture } from './textures.js';
 import { LINK, linkPin, linkJoint, armTail, boomEnd, dropParts } from './hoelink.js';
+import { GEO, H, layoutOf, REST_TILT, PIN_H, WORLD_SCALE, STRIKE_TILT, standUp } from './attgeo.js';
+import { buildFork, buildBreaker, attMaterials } from './attmodels.js';
 import { focusOf, frameCam, actionOf, asksOperator } from './workview.js';
 
 export const VIEW_AT = { x: 120, z: 0 };     // 手元の画面の置き場所
 const SIGNAL_RANGE = 16;                     // 合図が届く距離
 const STAND_REACH = 1.8;                     // 作業する所に届く距離
-const H = 0.62;                              // 手元の画面：アーム側のピンの高さ
-const A = { x: 0, y: H };                    // アーム側の穴
-const L = { x: 0.42, y: H + 0.07 };          // リンク側の穴
-const HOLE = { arm: A, link: L };
+// 手元の画面：穴・リンク・アームの位置は、置き方ごとに attgeo.js が決める（H＝アーム側のピンの高さ）
+const SIT = GEO.sit;                         // 底を地面に置く物（バケット）の位置
+const A = SIT.A;                             // アーム側の穴（どちらの置き方でも同じ所）
 const DROP = 0.4;                            // バケットを置くときは、地面をこれだけ下げて見せる（バケットの深さの分。ピンは地面から約1mの高さになる）
 const OFF_VIS = 0.002;                       // ずれ1mmを、画面では2mmに見せる（のぞき込んだとき、奥の穴が見える範囲に収める）
 const REST = HOE_DIM.restAngle;              // 地面に置いたときの、アタッチメントの角度
-const ARM_ANGLE = 2.13;                      // 手元の画面：アームが伸びて行く向き（左上）
-const DIR = { x: Math.cos(ARM_ANGLE), y: Math.sin(ARM_ANGLE) };
-const along = (d) => ({ x: A.x + DIR.x * d, y: A.y + DIR.y * d });
-const J = { x: -0.2, y: H + 0.66 };          // リンクの上の継ぎ目
-const Q = along(0.5);
-const JOINT = { 1: along(0.8), 2: along(1.15) };
-const VALVE = { 1: along(1.5), 2: along(1.8) };
 const KEEP = { link: { x: 1.0, z: 0.55 }, arm: { x: 1.22, z: 0.78 } };
 const HAND_ORDER = ['waste', 'brush', 'driver', 'shino', 'sethammer', 'hammer', 'grease', 'cleaner', 'spanner', 'monkey'];
 // 全体を見る視点（オペと話すだけの段）。物を押す段・確かめる段は、その物の目の前へ寄る（workview.js）
 const CAMS = {
   main: { pos: [1.0, 1.1, 2.1], look: [0.22, 0.7, 0] },
   deep: { pos: [1.3, 1.1, 2.9], look: [0.2, 0.36, 0.1] },      // バケットを置いているとき（下まで入るよう、少し引く）
+  lie: { pos: [0.85, 1.2, 2.6], look: [-0.12, 0.62, 0] },
+  stand: { pos: [-2.3, 1.75, 3.3], look: [0.05, 1.45, 0] },      // 立てたブレーカー（重機の側の手前から、全体）      // 寝かせた物（耳の板と、上から下りて来るアーム）
 };
 const UP = new THREE.Vector3(0, 1, 0);
 // 重機の形（u・v：ブームの根元から見たアームの先、tilt：アタッチメントの角度、swing：旋回）
@@ -94,53 +90,15 @@ function bar(p0, p1, w, d, mat, z = 0) {
 }
 const shapeOf = (pts) => new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
 
-// Zフォークのつかむ所（旋回の輪・本体・2つの爪）。原点は上の面の中心。s：大きさの倍率
-function forkBody(s, red, dark) {
-  const g = new THREE.Group();
-  const add = (parent, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
-  add(g, new THREE.CylinderGeometry(0.16, 0.16, 0.06, 20), dark, 0, -0.03, 0);
-  add(g, new THREE.BoxGeometry(0.32, 0.09, 0.22), red, 0, -0.105, 0);
-  const jaws = [];
-  for (const side of [-1, 1]) {
-    const jaw = new THREE.Group(); jaw.position.set(side * 0.11, -0.14, 0); g.add(jaw);
-    for (const z of [-0.075, 0, 0.075]) {
-      const up = add(jaw, new THREE.BoxGeometry(0.04, 0.15, 0.028), red, side * 0.035, -0.06, z); up.rotation.z = side * 0.5;
-      const low = add(jaw, new THREE.BoxGeometry(0.036, 0.11, 0.026), dark, side * 0.045, -0.165, z); low.rotation.z = -side * 0.55;
-    }
-    jaw.userData.side = side;
-    jaws.push(jaw);
-  }
-  const cyl = add(g, new THREE.CylinderGeometry(0.022, 0.022, 0.2, 10), lambert(0xc4c8cc), 0, -0.19, 0); cyl.rotation.z = Math.PI / 2;
-  g.scale.setScalar(s);
-  g.userData.jaws = jaws;
-  return g;
-}
-
-// 場内に置くZフォーク（重機の模型の大きさ。原点はアーム側のピン。バケットと同じ向きの決まり）
-function worldFork() {
-  const node = new THREE.Group(); const inner = new THREE.Group(); inner.rotation.z = -REST; node.add(inner);
-  const red = lambert(0xa8421f); const dark = lambert(0x3a3d41);
-  for (const z of [-0.071, 0.071]) { const ear = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.016), red); ear.position.set(0.06, -0.07, z); ear.castShadow = true; inner.add(ear); }
-  for (const [x, y] of [[0, 0], [0.083, -0.151]]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.19, 10), dark); c.rotation.x = Math.PI / 2; c.position.set(x, y, 0); inner.add(c); }
-  const body = forkBody(1, red, dark); body.position.set(0.06, -0.2, 0); inner.add(body);
-  node.userData.jaws = body.userData.jaws;
+// 場内に置く、寝かせた物（Zフォーク・油圧ブレーカー）。手元の画面と同じ模型を、重機の模型の大きさに縮めて使う。
+// 原点はアーム側のピン。置いたとき（傾き REST_TILT.lie）に、模型がそのまま寝た姿になる
+function worldAtt(model) {
+  const node = new THREE.Group(); const inner = new THREE.Group();
+  inner.rotation.z = -REST_TILT.lie; inner.scale.setScalar(WORLD_SCALE);
+  model.position.y = -H; inner.add(model); node.add(inner);
+  node.userData.model = model;
   return node;
 }
-
-// 場内に置く油圧ブレーカー（寝かせて置いてある。原点はアーム側のピン。先のチゼルは +x）
-function worldBreaker() {
-  const node = new THREE.Group(); const inner = new THREE.Group(); inner.rotation.z = -REST; node.add(inner);
-  const body = lambert(0x4a5560); const dark = lambert(0x2f3236);
-  for (const z of [-0.071, 0.071]) { const ear = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.016), body); ear.position.set(0.06, -0.07, z); ear.castShadow = true; inner.add(ear); }
-  for (const [x, y] of [[0, 0], [0.083, -0.151]]) { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.19, 10), dark); c.rotation.x = Math.PI / 2; c.position.set(x, y, 0); inner.add(c); }
-  const box = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.2, 0.17), body); box.position.set(0.38, -0.34, 0); box.castShadow = true; inner.add(box);
-  const cap = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 0.19), dark); cap.position.set(0.72, -0.34, 0); inner.add(cap);
-  const chisel = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.26, 10), lambert(0x8a8f96)); chisel.rotation.z = Math.PI / 2; chisel.position.set(0.86, -0.34, 0); chisel.castShadow = true; inner.add(chisel);
-  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.08, 10), lambert(0x8a8f96)); tip.rotation.z = -Math.PI / 2; tip.position.set(1.03, -0.34, 0); inner.add(tip);
-  return node;
-}
-const CHISEL_TIP = 1.07;                     // ブレーカー：ピンからチゼルの先までの長さ（模型の単位）
-
 // 重機のリンクと油圧シリンダーを、動きに合わせて引き直す仕組み。
 // 模型（hoe.glb）に焼き付けてあるリンク・シリンダーを外し、同じ色で作り直して、角度が変わるたびに置き直す。
 // 模型が仮の形（読み込めなかったとき）なら、何もしない（null）
@@ -244,6 +202,13 @@ export function createSwapJob(env) {
   const { scene, ui, sound, walker, flow, fast } = env;
   const version = flow.job;
   const hosed = version !== 'bucket';           // 油圧ホースと、ボルト・ナットの抜け止めがある版（Zフォーク・ブレーカー）
+  // 次のアタッチメントの置き方：バケットは底を置く。Zフォーク・ブレーカーは寝かせて置く（穴の並びと、アームの来る向きが変わる）
+  const layout = layoutOf(version); const lying = layout === 'lie';
+  const geoOld = SIT; const geoNew = GEO[layout];
+  const restTilt = REST_TILT[layout];
+  const P = lying ? { ...POSE, holdB: { ...POSE.holdB, tilt: restTilt }, restB: { ...POSE.restB, v: PIN_H.lie - HOE_DIM.pivotY, tilt: restTilt } } : POSE;
+  setLying(lying);
+  const attMats = lying ? attMaterials(version) : null;
   const S = createSwap(env.seed, version);
   const root = new THREE.Group();
   const three = scene.three.scene;
@@ -252,12 +217,15 @@ export function createSwapJob(env) {
 
   // ---- 場内：次のアタッチメント（B に置いてある）----
   const holderB = new THREE.Group();
-  holderB.position.set(SPOT_B.x, HOE_DIM.pinH * HOE.scale, SPOT_B.z); holderB.rotation.y = SWING_B; holderB.scale.setScalar(HOE.scale);
+  holderB.position.set(SPOT_B.x, PIN_H[layout] * HOE.scale, SPOT_B.z); holderB.rotation.y = SWING_B; holderB.scale.setScalar(HOE.scale);
   root.add(holderB);
   let newNode;
-  if (version === 'fork') newNode = worldFork();
-  else if (version === 'breaker') newNode = worldBreaker();
-  else {
+  if (lying) {
+    newNode = worldAtt(version === 'fork' ? buildFork(attMats) : buildBreaker(attMats));
+    // りん木は、地面に置いたまま（吊っても付いて来ない）
+    const rest = newNode.userData.model.userData.rest;
+    if (rest) { const base = new THREE.Group(); base.scale.setScalar(WORLD_SCALE); base.position.y = -PIN_H.lie; base.add(rest); holderB.add(base); }
+  } else {
     // 付け替えるバケット（色を変えて、別の物と分かるようにする）
     newNode = rig.node.clone(true);
     const made = new Map();
@@ -267,7 +235,7 @@ export function createSwapJob(env) {
       o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
     });
   }
-  newNode.position.set(0, 0, 0); newNode.rotation.set(S.flipped ? Math.PI : 0, 0, REST);
+  newNode.position.set(0, 0, 0); newNode.rotation.set(0, 0, restTilt);
   holderB.add(newNode);
 
   // ---- 手元の画面 ----
@@ -299,29 +267,22 @@ export function createSwapJob(env) {
   }
   const earGeo = (() => {
     const s = shapeOf([[-0.17, H - 0.2], [0.62, H - 0.2], [0.64, H + 0.1], [0.54, H + 0.21], [0.34, H + 0.2], [0.14, H + 0.15], [-0.04, H + 0.14], [-0.16, H + 0.06]]);
-    for (const c of [A, L]) { const hole = new THREE.Path(); hole.absarc(c.x, c.y, 0.047, 0, Math.PI * 2, true); s.holes.push(hole); }
+    for (const c of [A, SIT.L]) { const hole = new THREE.Path(); hole.absarc(c.x, c.y, 0.047, 0, Math.PI * 2, true); s.holes.push(hole); }
     return new THREE.ExtrudeGeometry(s, { depth: 0.035, bevelEnabled: false });
   })();
   // 置いてあるアタッチメント（耳＋本体）
   function attachment(kind, earMat, bodyMat) {
+    // 寝かせて置く物（Zフォーク・ブレーカー）は、耳の板ごと、実物の形の模型で作る（attmodels.js）
+    if (kind !== 'bucket') {
+      const m = kind === 'fork' ? buildFork(attMats) : buildBreaker(attMats);
+      if (m.userData.rest) m.add(m.userData.rest);      // りん木
+      dio.add(m);
+      return m;
+    }
     const g = new THREE.Group();
     for (const z of [0.165, -0.2]) { const ear = new THREE.Mesh(earGeo, earMat); ear.position.z = z; ear.castShadow = true; g.add(ear); }
-    for (const c of [A, L]) { const collar = tube(0.047, 0.082, 0.05, earMat); collar.position.set(c.x, c.y, 0.225); g.add(collar); }
-    if (kind === 'fork') {
-      const b = forkBody(1.55, M.red, M.dark); b.position.set(0.22, H - 0.2, 0); g.add(b);
-      g.userData.jaws = b.userData.jaws;
-      // 上下の目印：耳の黄色い出っ張り（上に来るのが正しい。裏返っていると下に来る）
-      const lug = (y) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.44), M.brass); m.position.set(0.6, y, -0.02); m.castShadow = true; g.add(m); return m; };
-      g.userData.lugs = { up: lug(H + 0.2), down: lug(H - 0.24) };
-    } else if (kind === 'breaker') {
-      const add = (geo, mat, x, y, z, rz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.z = rz; m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
-      add(new THREE.BoxGeometry(1.3, 0.3, 0.36), bodyMat, 0.5, 0.27, 0);                          // 本体（寝かせてある）
-      add(new THREE.BoxGeometry(0.1, 0.34, 0.4), M.dark, 1.2, 0.27, 0);
-      add(new THREE.CylinderGeometry(0.055, 0.055, 0.46, 14), M.pin, 1.45, 0.27, 0, Math.PI / 2);   // チゼル
-      add(new THREE.ConeGeometry(0.055, 0.14, 14), M.pin, 1.75, 0.27, 0, -Math.PI / 2);
-      for (const x of [0.05, 0.95]) add(new THREE.BoxGeometry(0.12, 0.12, 0.8), lambert(0xc9a46a), x, 0.06, 0);   // りん木
-      add(new THREE.SphereGeometry(0.018, 8, 6), M.brass, 0.98, 0.43, 0.1);                      // チゼルのグリスニップル
-    } else {
+    for (const c of [A, SIT.L]) { const collar = tube(0.047, 0.082, 0.05, earMat); collar.position.set(c.x, c.y, 0.225); g.add(collar); }
+    {
       // バケット。底を地面に置いてある。口と爪は重機の側（-x）、背は大きく丸く、上に耳（ブラケット）。
       // 部品：曲げ板（上 → 背 → 底）・左右の横板・口の上の補強パイプ・刃先（カッティングエッジ）・爪5本・サイドカッター・耳の足・背の当て板
       const W = 0.86; const TH = 0.026; const TOP = H - 0.2; const BOT = -DROP; const R = (TOP - BOT) / 2; const CX = 0.3; const CY = TOP - R; const LIP = -0.2; const EDGE = -0.36;
@@ -360,32 +321,42 @@ export function createSwapJob(env) {
   const oldAtt = attachment('bucket', M.earOld, M.rust);
   const newAtt = attachment(version, M.earNew, version === 'breaker' ? lambert(0x4a5560) : M.blue);
 
-  // アーム（先のボス・リンク・シリンダー・ホースの口とバルブ）
-  const armGroup = new THREE.Group(); dio.add(armGroup);
-  const linkGroup = new THREE.Group(); armGroup.add(linkGroup);
-  {
+  // アーム（先のボス・リンク・シリンダー・グリスニップル）。置き方ごとに1組作り、今の置き方の組だけを見せる
+  function buildArm(g) {
+    const { L, J, Q, DIR, along } = g;
+    const armGroup = new THREE.Group(); armGroup.visible = false; dio.add(armGroup);
+    const linkGroup = new THREE.Group(); armGroup.add(linkGroup);
     const stub = bar(along(0.07), along(2.5), 0.24, 0.26, M.yellow); armGroup.add(stub);
     const liner = (len) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.047, 0.047, len, 22, 1, true), new THREE.MeshBasicMaterial({ color: 0x17181a, side: THREE.DoubleSide })); m.rotation.x = Math.PI / 2; return m; };
     const boss = tube(0.048, 0.098, 0.31, M.ringSide); boss.position.set(A.x, A.y, 0); armGroup.add(boss);
     const bl = liner(0.31); bl.position.set(A.x, A.y, 0); armGroup.add(bl);
     armGroup.add(bar(J, Q, 0.06, 0.05, M.dark, 0.15), bar(J, Q, 0.06, 0.05, M.dark, -0.15));
     const jp = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.36, 10), M.pin); jp.rotation.x = Math.PI / 2; jp.position.set(J.x, J.y, 0); armGroup.add(jp);
-    const off = { x: -DIR.y * 0.2, y: DIR.x * 0.2 };      // シリンダーは、アームの上の面に沿わせる
-    const r0 = { x: J.x, y: J.y }; const r1 = { x: J.x + DIR.x * 1.9 + off.x * 0.2, y: J.y + DIR.y * 1.9 + off.y * 0.2 };
-    armGroup.add(bar(r0, r1, 0.06, 0.06, M.pin), bar({ x: J.x + DIR.x * 0.8, y: J.y + DIR.y * 0.8 }, r1, 0.12, 0.12, M.yellow));
+    // バケットシリンダー：継ぎ目から、アームの上の面（外側）に沿って、根元へ
+    const out = { x: DIR.y, y: -DIR.x };
+    const tj = (J.x - A.x) * DIR.x + (J.y - A.y) * DIR.y;
+    const r0 = { x: J.x, y: J.y }; const base = along(tj + 1.9); const r1 = { x: base.x + out.x * 0.14, y: base.y + out.y * 0.14 };
+    armGroup.add(bar(r0, r1, 0.06, 0.06, M.pin), bar({ x: r0.x + (r1.x - r0.x) * 0.42, y: r0.y + (r1.y - r0.y) * 0.42 }, r1, 0.12, 0.12, M.yellow));
     const lj = Math.hypot(J.x - L.x, J.y - L.y); const L2 = { x: L.x + (J.x - L.x) / lj * 0.065, y: L.y + (J.y - L.y) / lj * 0.065 };
     linkGroup.add(bar(L2, J, 0.07, 0.03, M.dark, 0.125), bar(L2, J, 0.07, 0.03, M.dark, -0.125));
     const lb = tube(0.048, 0.08, 0.28, M.steelSide); lb.position.set(L.x, L.y, 0); linkGroup.add(lb);
     const ll = liner(0.28); ll.position.set(L.x, L.y, 0); linkGroup.add(ll);
+    // グリスニップル（4か所）。底を置く物：ボスの上（耳の間）。寝かせた物：耳の板の外のボスの上と、リンクの継ぎ目の手前の面（板に隠れない所）
+    const lie = g === GEO.lie;
+    const NIP = {
+      'nip:1': { x: A.x, y: A.y + (lie ? 0.088 : 0.1), z: lie ? 0.225 : 0.07, g: armGroup }, 'nip:2': { x: L.x, y: L.y + (lie ? 0.088 : 0.085), z: lie ? 0.225 : 0.07, g: linkGroup },
+      'nip:3': { x: J.x, y: J.y + 0.04, z: lie ? 0.185 : 0.07, g: armGroup }, 'nip:4': { x: Q.x, y: Q.y + 0.04, z: lie ? 0.185 : 0.07, g: armGroup },
+    };
+    const nips = {};
+    for (const [id, n] of Object.entries(NIP)) {
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 6), M.brass); dot.position.set(n.x, n.y, n.z); n.g.add(dot);
+      const blob = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), M.grease); blob.position.set(n.x, n.y - 0.035, n.z + 0.03); blob.visible = false; n.g.add(blob);
+      nips[id] = blob;
+    }
+    return { g, group: armGroup, link: linkGroup, NIP, nips };
   }
-  // グリスニップル（4か所）
-  const NIP = { 'nip:1': { x: A.x, y: A.y + 0.1, g: armGroup }, 'nip:2': { x: L.x, y: L.y + 0.085, g: linkGroup }, 'nip:3': { x: J.x, y: J.y + 0.04, g: armGroup }, 'nip:4': { x: Q.x, y: Q.y + 0.04, g: armGroup } };
-  const nips = {};
-  for (const [id, n] of Object.entries(NIP)) {
-    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 6), M.brass); dot.position.set(n.x, n.y, 0.07); n.g.add(dot);
-    const blob = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), M.grease); blob.position.set(n.x, n.y - 0.035, 0.1); blob.visible = false; n.g.add(blob);
-    nips[id] = blob;
-  }
+  const armOld = buildArm(geoOld);
+  const armNew = lying ? buildArm(geoNew) : armOld;
   // ピン（アーム側・リンク側）
   const pins = {};
   for (const p of ['arm', 'link']) {
@@ -400,7 +371,7 @@ export function createSwapJob(env) {
   // 外す前の汚れ：ピンまわりの泥（ウエスで拭く）と、ロックボルトのねじの泥・さび（ワイヤブラシで磨く）
   const mud = {}; const grime = {};
   for (const p of ['arm', 'link']) {
-    const c = HOLE[p];
+    const c = geoOld.HOLE[p];
     const m = new THREE.Group(); m.position.set(c.x, c.y, 0.252);
     for (const [x, y, r] of [[0.015, 0.01, 0.034], [-0.05, -0.03, 0.028], [0.05, -0.045, 0.024], [-0.02, 0.06, 0.022], [0.07, 0.03, 0.018]]) { const b = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), M.mud); b.position.set(x, y, 0); b.scale.z = 0.3; m.add(b); }
     dio.add(m); mud[p] = m;
@@ -410,7 +381,7 @@ export function createSwapJob(env) {
     dio.add(t); grime[p] = t;
   }
   // Zフォークのブッシュ（穴の両側に押し込む。押し込んだあとだけ見せる）
-  const bushes = [A, L].map((c) => { const b = tube(0.045, 0.062, 0.022, lambert(0xd9b13a, { side: THREE.DoubleSide })); b.position.set(c.x, c.y, 0.262); b.visible = false; dio.add(b); return b; });
+  const bushes = [geoNew.A, geoNew.L].map((c) => { const b = tube(0.045, 0.062, 0.022, lambert(0xd9b13a, { side: THREE.DoubleSide })); b.position.set(c.x, c.y, 0.262); b.visible = false; dio.add(b); return b; });
   // 突き棒（ピンを叩いて抜く間、ピンの手前の端に当てる）
   const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.8, 10), M.steel); rod.rotation.x = Math.PI / 2; rod.castShadow = true; rod.visible = false; dio.add(rod);
   // ---- 手と道具（押したときの動作を見せる）----
@@ -483,7 +454,7 @@ export function createSwapJob(env) {
   armAt(gun, [0.3, 0.385, 0.09], [0.5, -0.35, 0.65]);
   // ホースの口を回すスパナの向き：回す軸＝アームの向き、柄は手前の右へ
   const JOINT_Q = (() => {
-    const y = new THREE.Vector3(DIR.x, DIR.y, 0); const x = new THREE.Vector3(DIR.y * 0.6, -DIR.x * 0.6, 0.8).normalize(); const z = new THREE.Vector3().crossVectors(x, y);
+    const D = geoNew.DIR; const y = new THREE.Vector3(D.x, D.y, 0); const x = new THREE.Vector3(D.y * 0.6, -D.x * 0.6, 0.8).normalize(); const z = new THREE.Vector3().crossVectors(x, y);
     return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
   })();
   const turnY = new THREE.Quaternion();
@@ -492,7 +463,7 @@ export function createSwapJob(env) {
   const acts = [];             // 見せた動作の名前（確認用）
   // 動作をする所（道具の当たる所）。押す前の状態で決める
   function workAt(kind, target, st) {
-    const key = target.split(':')[1]; const h = HOLE[key];
+    const key = target.split(':')[1]; const h = geoNow().HOLE[key];
     if (kind === 'wipe') return [h.x, h.y, 0.272];
     if (kind === 'brush') return [h.x, h.y - 0.115, 0.252];
     if (kind === 'nut' || kind === 'nut2') {
@@ -514,7 +485,7 @@ export function createSwapJob(env) {
   // 動作1回ぶんの入れ物。frame：視点に入れる点（グリスガンは、握っている手も入れる）
   function newShot(a, target, st, dur, extra) {
     const at = workAt(a.kind, target, st); const f = focusOf(st);
-    return { kind: a.kind, id: target, at, frame: a.kind === 'gun' ? [at, [at[0] + 0.3, at[1] + 0.385, at[2] + 0.09]] : [at], t0: performance.now(), dur, hit: a.hit, view: f ? f.view : 'front', struck: false,
+    return { kind: a.kind, id: target, at, frame: a.kind === 'gun' ? [at, stoodUp ? [at[0] - 0.385, at[1] + 0.3, at[2] + 0.09] : [at[0] + 0.3, at[1] + 0.385, at[2] + 0.09]] : [at], t0: performance.now(), dur, hit: a.hit, view: stoodUp ? 'machine' : f ? f.view : 'front', struck: false,
       travel: target === 'bush' ? 0.03 : 0.6 / (st.count || 3), ...extra };
   }
   async function playAct(a, target, st, apply, extra = {}) {
@@ -586,14 +557,16 @@ export function createSwapJob(env) {
     } else if (k === 'gun') {
       // グリスガンを口へ寄せて、レバーを握る。グリスは、握ったあとに出る
       const off = Math.max(1 - u / 0.25, u > 0.85 ? (u - 0.85) / 0.15 : 0, 0);
-      gun.visible = true; gun.position.set(x + 0.05 * off, y + 0.012 + 0.12 * off, z + 0.04 * off);
+      // 立てたブレーカーの口は、重機の側を向いている。グリスガンも、そちらから当てる
+      if (stoodUp) gun.position.set(x - 0.012 - 0.12 * off, y + 0.05 * off, z + 0.04 * off); else gun.position.set(x + 0.05 * off, y + 0.012 + 0.12 * off, z + 0.04 * off);
+      gun.visible = true;
       gunLever.rotation.z = u > 0.3 && u < 0.85 ? -0.3 * Math.abs(Math.sin((u - 0.3) / 0.55 * Math.PI * 2)) : 0;
     }
   }
   // 抜け止め（バケット：抜け止めピンとリング／Zフォーク：ボルトとナット2個）
   const locks = {}; const nuts = {};
   for (const p of ['arm', 'link']) {
-    const c = HOLE[p];
+    const c = geoOld.HOLE[p];      // 置く所は、毎コマ、今の置き方の穴に合わせる（sync）
     const lk = new THREE.Group(); lk.position.set(c.x, c.y, 0.235);
     const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.24, 8), M.brass); pin.rotation.z = 0.7; lk.add(pin);
     const loop = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.006, 6, 14), M.brass); loop.position.set(-0.085, 0.1, 0.012); lk.add(loop);
@@ -608,22 +581,31 @@ export function createSwapJob(env) {
   }
   // ゴム（Oリング）。アーム側のボスの両わき
   const rings = [0.16, -0.16].map((z) => { const r = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.013, 8, 22), M.rubber); dio.add(r); r.userData.z = z; return r; });
-  // 油圧ホース（Zフォーク）：口・バルブ・ホース
+  // 油圧ホース（Zフォーク・ブレーカー）：アームの口・バルブと、アタッチメントの口から来るホース
   const hoses = {};
   if (hosed) {
+    const g = geoNew; const armGroup = armNew.group;
+    const V = (x, y, z) => new THREE.Vector3(x, y, z);
     for (const i of [1, 2]) {
-      const jp = JOINT[i]; const vp = VALVE[i];
-      const joint = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.07, 6), M.dirty); joint.rotation.z = ARM_ANGLE - Math.PI / 2; joint.position.set(jp.x, jp.y, 0.165); armGroup.add(joint);
-      const valve = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.06), M.steel); valve.position.set(vp.x, vp.y, 0.16); valve.rotation.z = ARM_ANGLE; armGroup.add(valve);
+      const jp = g.JOINT[i]; const vp = g.VALVE[i];
+      const joint = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.07, 6), M.dirty); joint.rotation.z = g.angle - Math.PI / 2; joint.position.set(jp.x, jp.y, 0.165); armGroup.add(joint);
+      const valve = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.06), M.steel); valve.position.set(vp.x, vp.y, 0.16); valve.rotation.z = g.angle; armGroup.add(valve);
       const lever = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.028, 0.02), lambert(0xd8281e)); lever.position.set(vp.x, vp.y, 0.2); armGroup.add(lever);
       armGroup.add(bar(jp, vp, 0.03, 0.03, M.steel, 0.16));
-      const base = new THREE.Vector3(0.18 + 0.14 * i, H - 0.24, 0.2);
-      const curve = (pts) => new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.022, 8), M.hose);
-      const loose = curve([base, new THREE.Vector3(base.x + 0.1, H + 0.02, 0.36), new THREE.Vector3(base.x + 0.22, H - 0.1, 0.5), new THREE.Vector3(base.x + 0.3, 0.03, 0.56)]);
-      const on = curve([base, new THREE.Vector3(base.x + 0.12, H + 0.2, 0.36), new THREE.Vector3(0.05 * i, H + 0.5, 0.36), new THREE.Vector3(jp.x - DIR.x * 0.07, jp.y - DIR.y * 0.07, 0.19)]);
+      // ホース：アタッチメントの口から出る。つなぐ前は地面に垂らしてあり、つなぐと、アームの重機の側を上がって、アームの口へ行く
+      const q = newAtt.userData.ports[i]; const b = V(q.x, q.y, q.z);
+      const end = V(jp.x - g.DIR.x * 0.07, jp.y - g.DIR.y * 0.07, 0.19);
+      const curve = (pts) => new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 32, 0.022, 8), M.hose);
+      const k = i - 1;
+      const loose = curve(version === 'fork'
+        ? [b, V(b.x - 0.02, b.y + 0.03, 0.5), V(b.x - 0.12 + 0.1 * k, 0.15, 0.72), V(b.x - 0.25 + 0.2 * k, 0.03, 0.95 + 0.06 * k)]
+        : [b, V(b.x, b.y + 0.1, 0.12), V(b.x - 0.03, b.y + 0.03, 0.3), V(b.x - 0.06, 0.3, 0.44), V(b.x - 0.12 + 0.14 * k, 0.03, 0.62 + 0.07 * k)]);
+      const on = curve(version === 'fork'
+        ? [b, V(b.x - 0.04, b.y + 0.06, 0.52), V(-0.5 + 0.06 * k, 0.62, 0.5), V(-0.44 + 0.04 * k, 1.05, 0.36), V(end.x - 0.07, end.y - 0.22, 0.27), end]
+        : [b, V(b.x, b.y + 0.18, 0.1), V(-0.52 + 0.04 * k, 1.0, 0.26), V(end.x - 0.08, end.y - 0.2, 0.25), end]);
       on.castShadow = true; loose.castShadow = true;
       dio.add(loose, on);
-      const drip = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), M.oil); drip.position.set(jp.x - DIR.x * 0.03, jp.y - 0.07, 0.19); drip.scale.y = 1.5; armGroup.add(drip);
+      const drip = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), M.oil); drip.position.set(jp.x - g.DIR.x * 0.03, jp.y - 0.07, 0.19); drip.scale.y = 1.5; armGroup.add(drip);
       hoses[i] = { joint, lever, loose, on, drip };
     }
   }
@@ -639,6 +621,8 @@ export function createSwapJob(env) {
   let lock = false;            // 動きの途中（操作を受けない）
   let workT = 0; let workI = 0;
   let leakSeen = false;
+  let stoodUp = false;         // ブレーカーを立てて、チゼルを押し付けてあるか（チゼルにグリスを入れる段から、試し打ちまで）
+  let standSet = null;         // そのときに見せる、立てた姿（付け終えた姿の写し）
   let peer = false;            // 穴をのぞき込んでいるか（穴を合わせる段。合図は、のぞき込んでいる間だけ出す）
   let jawGoal = 0; let jawNow = 0;
   const queue = [];            // 重機の動きの並び：{ to, then }
@@ -649,6 +633,10 @@ export function createSwapJob(env) {
   const ringTime = () => !!S.step && S.step.id === 'ringOff';
   // 押す所にするゴムパッキン：外す段では、手前から見える向こう側の耳の物（手前の耳の物は、板の裏に隠れる）
   const ringShown = () => rings[ringTime() || (!!S.step && S.step.id === 'ringOn') ? 1 : 0];
+  // 今、次のアタッチメントを付けている所か（そのときは、次のアタッチメントの置き方の穴・アームになる）
+  const isInstall = () => S.attached !== 'old' && !ringTime();
+  const armNow = () => (isInstall() ? armNew : armOld);
+  const geoNow = () => armNow().g;
   const group = () => (S.attached === 'old' || ringTime() ? 'remove' : S.step && ['recheck', 'leak'].includes(S.step.id) ? 'after' : 'install');
   const stand = () => (phase === 'readyA' || (phase === 'readyB' && ringTime()) ? STAND.a : phase === 'readyB' || phase === 'readyLeak' ? STAND.b : null);
   const nearStand = () => { const s = stand(); return !!s && Math.hypot(walker.pos.x - s.x, walker.pos.z - s.z) < STAND_REACH; };
@@ -659,12 +647,36 @@ export function createSwapJob(env) {
 
   function run(steps, then) { for (const to of steps) queue.push({ to }); queue[queue.length - 1].then = then; }
 
+  // ブレーカーを立てた姿：付け終えた今の姿（本体・アーム・ピン・ロックボルト・ナット・ホース）を写して、アームごと90度起こす。りん木は地面に残る
+  const STOOD = version === 'breaker' ? standUp(newAtt.userData.tip) : null;
+  const standParts = () => [armNew.group, ...Object.values(pins), ...Object.values(locks), ...Object.values(nuts).map((n) => n.group), ...bushes, ...rings, ...Object.values(hoses).flatMap((h) => [h.on, h.loose])];
+  function makeStandSet() {
+    const set = new THREE.Group();
+    const body = newAtt.clone(true);
+    for (const c of [...body.children]) if (c.name === 'rest') body.remove(c);
+    set.add(body);
+    for (const o of standParts()) if (o.visible) set.add(o.clone(true));
+    set.rotation.z = STOOD.turn; set.position.set(STOOD.offset.x, STOOD.offset.y, 0);
+    return set;
+  }
+  // 場内でも、立てて押し付けた姿にする（オペが立ててくれた）
+  const tipDown = () => (A.x - newAtt.userData.tip.x) * WORLD_SCALE;      // チゼルの先が地面に着く、ピンの高さ
+  const PRESSED = () => ({ u: 2.2, v: tipDown() - HOE_DIM.pivotY, tilt: STRIKE_TILT });
+  function hangNew() { rig.arm.add(newNode); newNode.position.set(HOE_DIM.arm, 0, 0); newNode.rotation.set(0, 0, 0); newNode.scale.setScalar(1); rig.node = newNode; }
+  function standNow() {
+    stoodUp = true;
+    hangNew(); Object.assign(rig.pose, PRESSED()); Object.assign(rig.goal, PRESSED()); rig.apply();
+    scene.cut(); env.refresh();
+  }
+
   // 手元の画面を、今の状態に合わせる
   function sync(dt) {
     const st = S.step; const id = st ? st.id : '';
-    const install = S.attached !== 'old' && !ringTime();
+    const install = isInstall();
     if (!st || st.kind !== 'align') peer = false;
     oldAtt.visible = !install; newAtt.visible = install;
+    const arm = install ? armNew : armOld; const geo = arm.g; const armGroup = arm.group; const linkGroup = arm.link;
+    if (armOld !== armNew) (install ? armOld : armNew).group.visible = false;
     // ゴムパッキンを外すときは、アームはもう上がって、ここには無い。付けるときも、アームを下ろしてもらうまでは、ここには無い
     armGroup.visible = !ringTime() && !(install && S.index <= bringIdx);
     // バケットを置いているときは、地面を下げる（バケットの深さの分）
@@ -683,7 +695,8 @@ export function createSwapJob(env) {
     const away = !install && S.relieved;
     linkGroup.position.x += ((away ? -0.1 : lx * OFF_VIS) - linkGroup.position.x) * k; linkGroup.position.y += ((away ? 0.13 : 0) - linkGroup.position.y) * k;
     for (const p of ['arm', 'link']) {
-      const g = pins[p]; const c = HOLE[p];
+      const g = pins[p]; const c = geo.HOLE[p];
+      locks[p].position.set(c.x, c.y, 0.235); nuts[p].group.position.set(c.x, c.y, 0.235);
       // 抜くときは、手前から叩いて向こうへ抜く。入れるときは、手前から入れる
       let where = 'lie';
       if (S.pins[p] === 'in' || id === 'insert:' + p) {
@@ -705,7 +718,7 @@ export function createSwapJob(env) {
     for (const b of bushes) b.visible = install && version === 'fork' && S.bushed;
     // 突き棒：抜くときは、1発目を直接叩いたあとで当てる
     rod.visible = id.startsWith('drive:') && st.progress >= 1;
-    if (rod.visible) { const p = id.slice(6); rod.position.set(HOLE[p].x, HOLE[p].y, 0.26 - (1 - S.pinPos[p]) * 0.6 + 0.4); }
+    if (rod.visible) { const p = id.slice(6); rod.position.set(geo.HOLE[p].x, geo.HOLE[p].y, 0.26 - (1 - S.pinPos[p]) * 0.6 + 0.4); }
     // ゴム（Oリング）：外すバケットは、アームとバケットの間にある → アームが上がると、耳の板の内側に残る → つまんで外す。
     // 付けるバケットは、置いてある → アームが来る前に、耳の板の内側（ピン穴の口）へ付ける。アームが下りると、アームとバケットの間に入る
     const ringState = (install ? 'n:' : 'o:') + (install ? S.rings : S.oldRing !== 'seated' ? 'taken' : ringTime() ? 'left' : 'seated');
@@ -722,34 +735,45 @@ export function createSwapJob(env) {
       r.userData.state = ringState;
     }
     poseAct();
-    for (const [nid, blob] of Object.entries(nips)) blob.visible = install && S.greased.has(nid);
+    for (const [nid, blob] of Object.entries(arm.nips)) blob.visible = install && S.greased.has(nid);
     for (const i of [1, 2]) {
       const h = hoses[i]; if (!h) continue;
       const show = install;
       h.joint.visible = show; h.lever.visible = show;
       h.joint.material = S.hoses[i].clean ? M.steel : M.dirty;
       h.on.visible = show && S.hoses[i].thread; h.loose.visible = show && !S.hoses[i].thread && !peer;      // のぞき込む間は、手前に垂れたホースをよける
-      const lz = ARM_ANGLE + (S.valves[i] ? 0 : Math.PI / 2);
+      const lz = geoNew.angle + (S.valves[i] ? 0 : Math.PI / 2);
       h.lever.rotation.z = dt < 1 ? h.lever.rotation.z + (lz - h.lever.rotation.z) * Math.min(1, dt * 9) : lz;
       h.drip.visible = leakSeen && S.leaking === i;
     }
-    if (newAtt.userData.jaws) for (const j of newAtt.userData.jaws) j.rotation.z = -j.userData.side * jawNow * 0.35;
-    if (newAtt.userData.lugs) { newAtt.userData.lugs.up.visible = !S.flipped; newAtt.userData.lugs.down.visible = S.flipped; }
+    // Zフォーク：爪の開きと、裏返し（手元の画面と、場内の両方）
+    for (const m of [newAtt, newNode.userData.model]) {
+      if (!m) continue;
+      if (m.userData.setJaw) m.userData.setJaw(jawNow);
+      if (m.userData.setFlip) m.userData.setFlip(S.flipped);
+    }
+    // ブレーカーを立てている間：寝かせた姿は隠して、立てた姿を見せる（りん木は、そのまま地面に見せる）
+    const up = stoodUp && install;
+    if (up && !standSet) { standSet = makeStandSet(); dio.add(standSet); }
+    if (standSet) standSet.visible = up;
+    if (up) for (const o of standParts()) o.visible = false;
+    if (STOOD) for (const c of newAtt.children) c.visible = c.name === 'rest' || !up;
+    gun.rotation.z = up ? STOOD.turn : 0;
   }
 
   // 押す所の印を置く所（手元の画面の中の、物そのものの位置）
   function spotAt(target) {
     // ピンにグリスを塗る段：印は、立ててあるピンの所に出す
     if (S.step && S.step.id === 'coat') { const k = KEEP[target.slice(4)]; return [k.x, 0.47 - drop, k.z]; }
-    if (target.startsWith('pin:')) { const h = HOLE[target.slice(4)]; return [h.x, h.y, 0.27]; }
-    if (target.startsWith('lock:')) { const h = HOLE[target.slice(5)]; return [h.x, h.y - 0.12, 0.25]; }
+    if (target.startsWith('pin:')) { const h = geoNow().HOLE[target.slice(4)]; return [h.x, h.y, 0.27]; }
+    if (target.startsWith('lock:')) { const h = geoNow().HOLE[target.slice(5)]; return [h.x, h.y - 0.12, 0.25]; }
     if (target === 'ring') { const p = ringShown().position; return [p.x, p.y, p.z]; }
-    if (target === 'chisel') return [0.98, 0.43, 0.1];
+    if (target === 'chisel') { const n = newAtt.userData.nipple; const at = [n.x, n.y, n.z]; return stoodUp ? STOOD.point(at) : at; }
     if (target === 'bush') return [A.x, A.y, 0.28];
-    if (target.startsWith('nip:')) { const n = NIP[target]; return [n.x + n.g.position.x, n.y + n.g.position.y, 0.08]; }
+    if (target.startsWith('nip:')) { const n = armNow().NIP[target]; return [n.x + n.g.position.x, n.y + n.g.position.y, n.z + 0.01]; }
     const i = Number(target.slice(-1));
-    if (target.startsWith('joint:')) return [JOINT[i].x, JOINT[i].y, 0.18];
-    return [VALVE[i].x, VALVE[i].y, 0.2];
+    if (target.startsWith('joint:')) return [geoNew.JOINT[i].x, geoNew.JOINT[i].y, 0.18];
+    return [geoNew.VALVE[i].x, geoNew.VALVE[i].y, 0.2];
   }
   const labelOf = (target) => {
     if (target.startsWith('lock:')) {
@@ -817,7 +841,14 @@ export function createSwapJob(env) {
     },
     peekRaise(ms = 4000) { raiseUntil = performance.now() + ms; },
     // 確認用：押す所の、場面の座標
-    get armShown() { return armGroup.visible; },
+    get armShown() { return armNow().group.visible; },
+    // 確認用：ブレーカーを立てて見せているか。立てた姿の大きさ（手元の画面）
+    get stood() { return stoodUp; },
+    get standBox() { if (!standSet || !standSet.visible) return null; standSet.updateWorldMatrix(true, true); const b = new THREE.Box3().setFromObject(standSet.children[0]); return { minY: b.min.y, maxY: b.max.y, wide: b.max.x - b.min.x }; },
+    layout,
+    // 確認用：場内に置いてある次のアタッチメントの大きさ（m）
+    get newBox() { newNode.updateWorldMatrix(true, true); const b = new THREE.Box3().setFromObject(newNode); return { minY: b.min.y, maxY: b.max.y, lenX: b.max.x - b.min.x, lenZ: b.max.z - b.min.z }; },
+    get flipShown() { const m = newAtt.userData; return m.setFlip ? newAtt.children[0].children[0].rotation.x !== 0 : null; },
     spotWorld(target) { const a = spotAt(target); return [VIEW_AT.x + a[0], a[1], VIEW_AT.z + a[2]]; },
     get raised() { return raiseNow; },
     get acting() { return shot ? shot.kind : null; },
@@ -900,10 +931,11 @@ export function createSwapJob(env) {
     marks: () => [],
     camera() {
       // 穴をのぞき込む：ピンを入れる側から、穴の正面に顔を寄せる
-      if (peer && S.step && S.step.kind === 'align') { const h = HOLE[S.step.pin]; return { pos: [VIEW_AT.x + h.x, h.y + 0.012, VIEW_AT.z + 0.6], look: [VIEW_AT.x + h.x, h.y, VIEW_AT.z] }; }
+      if (peer && S.step && S.step.kind === 'align') { const h = geoNow().HOLE[S.step.pin]; return { pos: [VIEW_AT.x + h.x, h.y + 0.012, VIEW_AT.z + 0.6], look: [VIEW_AT.x + h.x, h.y, VIEW_AT.z] }; }
       // どの作業も、目の前に視点が来る：動作の間はその所へ寄り、ふだんは、その段で押す所・確かめる所を正面に入れる
       const f = shot ? null : focusOf(S.step);
-      const c = shot ? frameCam(shot.frame, { view: shot.view, close: true }) : f ? frameCam(f.targets.map(spotAt), { view: f.view }) : drop ? CAMS.deep : CAMS.main;
+      const up = stoodUp && isInstall();
+      const c = shot ? frameCam(shot.frame, { view: shot.view, close: true }) : up ? CAMS.stand : f ? frameCam(f.targets.map(spotAt), { view: f.view }) : drop ? CAMS.deep : lying && isInstall() ? CAMS.lie : CAMS.main;
       return { pos: [VIEW_AT.x + c.pos[0], c.pos[1], VIEW_AT.z + c.pos[2]], look: [VIEW_AT.x + c.look[0], c.look[1], VIEW_AT.z + c.look[2]] };
     },
     // 吹き出しを出す所（手元の画面）
@@ -949,11 +981,10 @@ export function createSwapJob(env) {
         if (st.id === 'face' && id === 'ask') {
           ui.bubble('player', T.SPEECH.askFace);
           await reply('hoe', wasFlipped ? T.SPEECH.faceFlip : T.SPEECH.faceOk, 900);
-          newNode.rotation.x = 0;
         }
         if (st.id === 'nutCount' && id === 'tell') { ui.bubble('player', T.SPEECH.tellNut); await reply('hoe', T.SPEECH.tellNutOk, 900); }
         if (st.id === 'mode' && id === 'ask') { ui.bubble('player', T.SPEECH.askMode); await reply('hoe', T.SPEECH.modeOk, 900); }
-        if (st.id === 'chisel' && id === 'press') { ui.bubble('player', T.SPEECH.askPress); await reply('hoe', T.SPEECH.pressOk, 900); }
+        if (st.id === 'chisel' && id === 'press') { ui.bubble('player', T.SPEECH.askPress); await reply('hoe', T.SPEECH.pressOk, 900); standNow(); }
         return;
       }
       if (event === 'j:peer') { if (st.kind !== 'align') return; peer = !peer; sound.play('click'); scene.cut(); env.refresh(); return; }
@@ -1003,7 +1034,7 @@ export function createSwapJob(env) {
         ui.bubble('player', T.SPEECH.lift); sound.play('whistle'); env.player.setPose('raise'); raises.push('lift');
         three.attach(rig.node); rig.node = null;                 // はじめのバケットは、A に置いたまま
         setTimeout(() => ui.bubble('hoe', T.SPEECH.liftOk), fast ? 0 : 700);
-        run([POSE.liftA, POSE.liftB, POSE.holdB], () => { phase = 'readyB'; env.player.setPose(null); ui.bubble('hoe', T.SPEECH.liftDone); sound.play('ack'); env.refresh(); });
+        run([P.liftA, P.liftB, P.holdB], () => { phase = 'readyB'; env.player.setPose(null); ui.bubble('hoe', T.SPEECH.liftDone); sound.play('ack'); env.refresh(); });
         env.refresh();
         return;
       }
@@ -1014,7 +1045,7 @@ export function createSwapJob(env) {
         phase = 'moving';
         ui.bubble('player', T.SPEECH.bring); sound.play('whistle'); env.player.setPose('raise'); raises.push('bring');
         setTimeout(() => ui.bubble('hoe', T.SPEECH.bringOk), fast ? 0 : 700);
-        run([POSE.restB], () => { phase = 'readyB'; env.player.setPose(null); ui.bubble('hoe', T.SPEECH.bringDone); sound.play('ack'); env.refresh(); });
+        run([P.restB], () => { phase = 'readyB'; env.player.setPose(null); ui.bubble('hoe', T.SPEECH.bringDone); sound.play('ack'); env.refresh(); });
         env.refresh();
         return;
       }
@@ -1024,15 +1055,18 @@ export function createSwapJob(env) {
         phase = 'moving';
         ui.bubble('player', T.SPEECH.test); sound.play('whistle'); env.player.setPose('raise'); raises.push('test');
         // 次のアタッチメントは、ここからアームに付いて動く
-        rig.arm.add(newNode); newNode.position.set(HOE_DIM.arm, 0, 0); newNode.rotation.set(0, 0, 0); newNode.scale.setScalar(1);
-        rig.node = newNode; rig.pose.tilt = REST; rig.goal.tilt = REST; rig.apply();
+        hangNew();
+        if (!stoodUp) { rig.pose.tilt = restTilt; rig.goal.tilt = restTilt; }
+        rig.apply();
         setTimeout(() => ui.bubble('hoe', T.SPEECH.testOk), fast ? 0 : 700);
         if (version === 'breaker') {
           // 立てて、チゼルを地面に押し付けてから打つ（空打ちしない）
-          const down = REST - Math.PI / 2;
-          queue.push({ to: { u: 2.2, v: 0.95 } }, { to: { tilt: down } }, { to: { u: 2.2, v: CHISEL_TIP - HOE_DIM.pivotY }, strike: 1.6 }, { to: { u: 2.2, v: 0.95 } }, { to: { tilt: REST } }, { to: { u: POSE.restB.u, v: POSE.restB.v } });
-        } else queue.push({ to: { u: 2.4, v: 0.5, tilt: -2.0 } }, { to: { tilt: -2.9 }, jaw: 1 }, { to: { tilt: -1.5 }, jaw: 0 }, { to: { u: POSE.restB.u, v: POSE.restB.v, tilt: REST } });
-        queue[queue.length - 1].then = () => { phase = S.done ? 'done' : 'readyLeak'; env.player.setPose(null); ui.bubble('hoe', T.SPEECH.testDone); sound.play('ack'); env.refresh(); };
+          // チゼルにグリスを入れたときに、もう立てて押し付けてある。そのまま打つ
+          if (!stoodUp) queue.push({ to: { u: 2.2, v: 0.95 } }, { to: { tilt: STRIKE_TILT } });
+          queue.push({ to: PRESSED(), strike: 1.6 }, { to: { u: 2.2, v: 0.95 } }, { to: { tilt: restTilt } }, { to: { u: P.restB.u, v: P.restB.v } });
+        } else if (lying) queue.push({ to: { u: 2.4, v: 0.5, tilt: restTilt + 0.9 } }, { to: { tilt: restTilt + 1.2 }, jaw: 1 }, { to: { tilt: restTilt + 0.7 }, jaw: 0 }, { to: { u: P.restB.u, v: P.restB.v, tilt: restTilt } });
+        else queue.push({ to: { u: 2.4, v: 0.5, tilt: -2.0 } }, { to: { tilt: -2.9 }, jaw: 1 }, { to: { tilt: -1.5 }, jaw: 0 }, { to: { u: P.restB.u, v: P.restB.v, tilt: REST } });
+        queue[queue.length - 1].then = () => { stoodUp = false; phase = S.done ? 'done' : 'readyLeak'; env.player.setPose(null); ui.bubble('hoe', T.SPEECH.testDone); sound.play('ack'); env.refresh(); };
         env.refresh();
         return;
       }
@@ -1084,7 +1118,6 @@ export function createSwapJob(env) {
         raiseArm.position.set(Math.min(0.3, half * 0.45), -0.03 - 0.42 * (1 - raiseNow), -0.62); raiseArm.rotation.z = 0.3 * (1 - raiseNow);
       }
       jawNow += (jawGoal - jawNow) * Math.min(1, dt * 4);
-      if (newNode.userData.jaws) for (const j of newNode.userData.jaws) j.rotation.z = -j.userData.side * jawNow * 0.35;
       sync(dt);
     },
     viewFrame() {},

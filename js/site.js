@@ -4,6 +4,8 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { SITE, BLOCKS, HOE } from './world.js';
 import { concreteTexture, labelPlane } from './textures.js';
+import { buildBreaker, attMaterials } from './attmodels.js';
+import { WORLD_SCALE } from './attgeo.js';
 
 function canvasTexture(w, h, draw, repeatX = 1, repeatY = 1) {
   const canvas = document.createElement('canvas');
@@ -128,11 +130,12 @@ export function buildSite(props = new Map()) {
     const s = blockOf('spare');
     for (const dx of [-1.0, 1.0]) box(0.12, 0.1, s.d - 0.2, M.wood, s.cx + dx, 0.05, s.cz);
     for (const dx of [-0.35, 0.35]) box(0.12, 0.1, s.d - 0.2, M.wood, s.cx + dx, 0.05, s.cz);
-    // ブレーカー（寝かせてある）
-    box(1.5, 0.42, 0.4, M.steel, s.cx - 0.2, 0.31, s.cz - 0.55, true);
-    const chisel = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.03, 0.9, 10), lambert(0x3a3d41));
-    chisel.rotation.z = Math.PI / 2; chisel.position.set(s.cx + 0.95, 0.31, s.cz - 0.55); chisel.castShadow = true; g.add(chisel);
-    box(0.3, 0.5, 0.46, M.rust, s.cx - 1.05, 0.35, s.cz - 0.55, true);
+    // ブレーカー（寝かせてある。取り付けに使う物と同じ模型を、場内の大きさに縮めて、りん木の上に載せる）
+    {
+      const k = buildBreaker(attMaterials('breaker')); const size = WORLD_SCALE * HOE.scale;
+      k.scale.setScalar(size); k.position.set(s.cx + 0.78, 0.1 - k.userData.seatY * size, s.cz - 0.55);
+      g.add(k);
+    }
     // 幅の狭いバケット
     box(0.7, 0.55, 0.45, M.rust, s.cx - 0.3, 0.38, s.cz + 0.5, true);
     box(0.3, 0.3, 0.5, M.steel, s.cx - 0.3, 0.76, s.cz + 0.5, true);

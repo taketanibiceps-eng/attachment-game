@@ -202,6 +202,53 @@ export function concreteTexture(repeatX = 8, repeatY = 1) {
   return finish(canvas, repeatX, repeatY);
 }
 
+// 使い込んだ塗装の鉄（アタッチメント）。塗装の色の上に、はげて地金が出た所・油と泥の黒ずみ・さび・すり傷
+// paint：塗装の色、wear：はげ具合（0〜1）
+export function wornPaintTexture(paint, wear = 0.5, seed = 7) {
+  const N = 256;
+  const [canvas, ctx] = canvasOf(N, N);
+  const rnd = seeded(seed);
+  ctx.fillStyle = paint; ctx.fillRect(0, 0, N, N);
+  // 端をまたいでも続くように、ずらして何度か描く
+  const tiled = (x, y, r, draw) => { for (const ox of [-N, 0, N]) for (const oy of [-N, 0, N]) { if (x + ox + r < 0 || x + ox - r > N || y + oy + r < 0 || y + oy - r > N) continue; draw(x + ox, y + oy); } };
+  // ぼんやりした丸（塗装のむら・油と泥の黒ずみ）
+  const soft = (x, y, r, rgb, alpha) => tiled(x, y, r, (cx, cy) => {
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    g.addColorStop(0, 'rgba(' + rgb + ',' + alpha + ')'); g.addColorStop(1, 'rgba(' + rgb + ',0)');
+    ctx.fillStyle = g; ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+  });
+  for (let i = 0; i < 26; i++) soft(rnd() * N, rnd() * N, 18 + rnd() * 34, rnd() < 0.5 ? '255,255,255' : '0,0,0', 0.05 + rnd() * 0.05);
+  for (let i = 0; i < Math.round(16 * wear); i++) soft(rnd() * N, rnd() * N, 14 + rnd() * 30, rnd() < 0.5 ? '24,22,20' : '74,60,44', 0.16 + rnd() * 0.12);
+  // 小さなはげ（地金）。まわりに、さびのにじみ。いびつな粒を、いくつか寄せて1か所にする
+  const chip = (x, y, r, color) => tiled(x, y, r * 1.6, (cx, cy) => {
+    ctx.fillStyle = color; ctx.beginPath();
+    const n = 7; const turn = rnd() * 6.283;
+    for (let i = 0; i < n; i++) { const t = turn + i / n * 6.283; const k = r * (0.55 + rnd() * 0.75); ctx.lineTo(cx + Math.cos(t) * k, cy + Math.sin(t) * k * 0.8); }
+    ctx.closePath(); ctx.fill();
+  });
+  const spots = Math.round(34 * wear);
+  for (let i = 0; i < spots; i++) {
+    const x = rnd() * N; const y = rnd() * N; const size = 1.6 + rnd() * rnd() * 7;
+    soft(x, y, size * 2.6, '128,72,38', 0.4);
+    const bits = 2 + Math.floor(rnd() * 4);
+    for (let k = 0; k < bits; k++) chip(x + (rnd() - 0.5) * size * 2.4, y + (rnd() - 0.5) * size * 1.6, size * (0.45 + rnd() * 0.6), ['rgba(58,54,51,0.9)', 'rgba(72,68,64,0.88)', 'rgba(96,60,38,0.85)'][Math.floor(rnd() * 3)]);
+  }
+  // 細かいさびの点
+  speckle(ctx, N, rnd, Math.round(110 * wear), ['rgba(122,74,42,0.5)', 'rgba(96,58,36,0.45)'], 0.5, 1.8);
+  // すり傷（細い線）
+  ctx.lineWidth = 0.8;
+  for (let i = 0; i < Math.round(50 + 60 * wear); i++) {
+    ctx.strokeStyle = rnd() < 0.5 ? 'rgba(215,210,202,0.22)' : 'rgba(30,28,26,0.26)';
+    const x = rnd() * N; const y = rnd() * N; const t = rnd() * 6.283; const len = 5 + rnd() * 26;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(t) * len, y + Math.sin(t) * len); ctx.stroke();
+  }
+  speckle(ctx, N, rnd, 420, ['rgba(0,0,0,0.14)', 'rgba(255,255,255,0.1)'], 0.4, 1.1);
+  const tex = finish(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(1.3, 1.3);
+  return tex;
+}
+
 // 泥のむら（タイヤ・タイヤハウスに貼る）。濃い所・乾いて白っぽい所・薄い所
 export function mudTexture() {
   const [canvas, ctx] = canvasOf(128, 128);

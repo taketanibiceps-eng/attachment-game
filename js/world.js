@@ -61,6 +61,16 @@ export const BLOCKS = [
   { id: 'attachB', x0: SPOT_B.x - 0.7, x1: SPOT_B.x + 0.55, z0: SPOT_B.z - 0.65, z1: SPOT_B.z + 0.65 },
 ];
 
+// 寝かせて置く物（Zフォーク・ブレーカー）は、置いた所から重機の側へ長い。その胴の分を、通れない物に足す・外す
+export function setLying(on) {
+  for (let i = BLOCKS.length - 1; i >= 0; i--) if (BLOCKS[i].id.startsWith('lyingB')) BLOCKS.splice(i, 1);
+  if (!on) return;
+  for (const [i, d] of [0.8, 1.3].entries()) {
+    const x = SPOT_B.x - Math.cos(SWING_B) * d; const z = SPOT_B.z + Math.sin(SWING_B) * d;
+    BLOCKS.push({ id: 'lyingB' + i, x0: x - 0.3, x1: x + 0.3, z0: z - 0.3, z1: z + 0.3 });
+  }
+}
+
 const inRect = (x, z, r, pad = 0) => x >= r.x0 - pad && x <= r.x1 + pad && z >= r.z0 - pad && z <= r.z1 + pad;
 
 // その場所がどこに当たるか：ground（歩ける地面）／void（場外）

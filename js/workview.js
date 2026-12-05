@@ -58,7 +58,7 @@ export function focusOf(step) {
 
 // 見る点から、視点を決める。points：[[x, y, z], …]（手元の画面の座標。+z が手前）
 // view：'front'（手前の少し右上から）｜'side'（ピンの軸の横から。抜ける・入るのが見える）｜'top'（上からのぞく。耳の板の間が見える）、close：動作の間（目の前まで寄る）
-const DIRS = { front: [0.32, 0.26, 1], side: [1, 0.32, 0.62], top: [0.3, 1, 0.7] };
+const DIRS = { front: [0.32, 0.26, 1], side: [1, 0.32, 0.62], top: [0.3, 1, 0.7], machine: [-1, 0.2, 0.75] };      // machine：重機の側の手前から（立てたブレーカーの、重機の側の面を見る）
 export function frameCam(points, { view = 'front', close = false } = {}) {
   const n = points.length;
   const look = [0, 1, 2].map((k) => points.reduce((sum, p) => sum + p[k], 0) / n);
