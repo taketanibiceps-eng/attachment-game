@@ -23,6 +23,23 @@ export function pointAt({ shoulder, hand }) {
   return { x, z };
 }
 
+// 肩から手を通る線に、いちばん近い向きの物（maxDeg 度以内）。targets：[{ id, at: [x, y, z] }]。戻り：id か null
+// 床の印だけでなく、立っている札も指せる（物の陰になる印へ移るとき）
+export function pickByRay({ shoulder, hand }, targets, maxDeg = 10) {
+  const d = [hand[0] - shoulder[0], hand[1] - shoulder[1], hand[2] - shoulder[2]];
+  const dl = Math.hypot(d[0], d[1], d[2]);
+  if (dl < 1e-6) return null;
+  let best = null; let bestCos = Math.cos(maxDeg * Math.PI / 180);
+  for (const t of targets) {
+    const v = [t.at[0] - shoulder[0], t.at[1] - shoulder[1], t.at[2] - shoulder[2]];
+    const vl = Math.hypot(v[0], v[1], v[2]);
+    if (vl < 1e-6) continue;
+    const c = (d[0] * v[0] + d[1] * v[1] + d[2] * v[2]) / (dl * vl);
+    if (c >= bestCos) { best = t.id; bestCos = c; }
+  }
+  return best;
+}
+
 export function pickMarker(hit, markers) {
   if (!hit) return null;
   let best = null; let bestD = PICK;
